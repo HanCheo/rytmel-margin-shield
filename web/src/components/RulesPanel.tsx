@@ -1,5 +1,5 @@
-import { Plus, Trash2 } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
+import { Pencil, Plus, Save, Trash2, X } from 'lucide-react';
+import { useRef, useState, type FormEvent } from 'react';
 import type { CostRule, CostRuleScope, FxRates, PlanLimits, RoundingMode } from '../types';
 
 interface RulesPanelProps {
@@ -21,6 +21,10 @@ export function RulesPanel({
   onSaveRule,
   onDeleteRule,
 }: RulesPanelProps) {
+  const formPanelRef = useRef<HTMLElement | null>(null);
+  const [editingRuleId, setEditingRuleId] = useState<string | null>(null);
+  const [editingEnabled, setEditingEnabled] = useState(true);
+
   const [name, setName] = useState('');
   const [scopeType, setScopeType] = useState<CostRuleScope>('vendor');
   const [scopeValue, setScopeValue] = useState('');
@@ -35,16 +39,57 @@ export function RulesPanel({
   const [rounding, setRounding] = useState<RoundingMode>('.99');
   const [autoApply, setAutoApply] = useState(false);
 
+  function resetForm() {
+    setEditingRuleId(null);
+    setEditingEnabled(true);
+    setName('');
+    setScopeType('vendor');
+    setScopeValue('');
+    setSupplierCurrency('EUR');
+    setFxRateOverride('');
+    setDutyPct('15');
+    setFreightFixed('4.00');
+    setFreightPct('0');
+    setPaymentFeePct('2.9');
+    setPaymentFeeFixed('0.30');
+    setTargetMarginFloorPct('35');
+    setRounding('.99');
+    setAutoApply(false);
+  }
+
+  function startEdit(rule: CostRule) {
+    setEditingRuleId(rule.id);
+    setEditingEnabled(rule.enabled);
+    setName(rule.name);
+    setScopeType(rule.scopeType);
+    setScopeValue(rule.scopeType === 'all' ? '' : rule.scopeValue);
+    setSupplierCurrency(rule.supplierCurrency);
+    setFxRateOverride(rule.fxRateOverride !== null ? String(rule.fxRateOverride) : '');
+    setDutyPct(String(rule.dutyPct));
+    setFreightFixed(String(rule.freightFixed));
+    setFreightPct(String(rule.freightPct));
+    setPaymentFeePct(String(rule.paymentFeePct));
+    setPaymentFeeFixed(String(rule.paymentFeeFixed));
+    setTargetMarginFloorPct(String(rule.targetMarginFloorPct));
+    setRounding(rule.rounding);
+    setAutoApply(rule.autoApply);
+    formPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     if (!name.trim()) return;
     const overrideNum = fxRateOverride.trim() ? Number(fxRateOverride) : null;
     await onSaveRule({
+      ...(editingRuleId ? { id: editingRuleId } : {}),
       name: name.trim(),
       scopeType,
       scopeValue: scopeType === 'all' ? '*' : scopeValue.trim() || '*',
       supplierCurrency,
-      fxRateOverride: overrideNum !== null && Number.isFinite(overrideNum) && overrideNum > 0 ? overrideNum : null,
+      fxRateOverride:
+        overrideNum !== null && Number.isFinite(overrideNum) && overrideNum > 0
+          ? overrideNum
+          : null,
       dutyPct: Number(dutyPct) || 0,
       freightFixed: Number(freightFixed) || 0,
       freightPct: Number(freightPct) || 0,
@@ -53,11 +98,16 @@ export function RulesPanel({
       targetMarginFloorPct: Number(targetMarginFloorPct) || 30,
       rounding,
       autoApply: limits.allowAutoReprice ? autoApply : false,
-      enabled: true,
+      enabled: editingRuleId ? editingEnabled : true,
     });
-    setName('');
-    setScopeValue('');
-    setFxRateOverride('');
+    resetForm();
+  }
+
+  async function handleDelete(ruleId: string) {
+    if (editingRuleId === ruleId) {
+      resetForm();
+    }
+    await onDeleteRule(ruleId);
   }
 
   return (
@@ -103,60 +153,75 @@ export function RulesPanel({
               </tr>
             </thead>
             <tbody>
-              {rules.map((rule) => (
-                <tr key={rule.id}>
-                  <td>
-                    <div className="sku-title">{rule.name}</div>
-                  </td>
-                  <td>
-                    <span className="chip">
-                      {rule.scopeType}: {rule.scopeValue}
-                    </span>
-                  </td>
-                  <td className="mono">
-                    {rule.supplierCurrency}
-                    {rule.fxRateOverride !== null ? ` (×${rule.fxRateOverride.toFixed(2)})` : ' (Live)'}
-                  </td>
-                  <td className="num mono">{rule.dutyPct.toFixed(1)}%</td>
-                  <td className="num mono">
-                    ${rule.freightFixed.toFixed(2)}
-                    {rule.freightPct > 0 ? ` + ${rule.freightPct}%` : ''}
-                  </td>
-                  <td className="num mono">{rule.targetMarginFloorPct.toFixed(1)}%</td>
-                  <td className="mono">{rule.rounding}</td>
-                  <td>
-                    <span className={`status-pill ${rule.autoApply ? 'status-applied' : 'status-reverted'}`}>
-                      {rule.autoApply ? 'Scheduled' : 'Manual Queue'}
-                    </span>
-                  </td>
-                  <td className="num">
-                    <div className="toolbar-actions" style={{ justifyContent: 'flex-end' }}>
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-sm"
-                        disabled={busy}
-                        onClick={() =>
-                          onSaveRule({
-                            ...rule,
-                            enabled: !rule.enabled,
-                          })
-                        }
-                      >
-                        {rule.enabled ? 'Disable' : 'Enable'}
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-danger btn-sm"
-                        disabled={busy}
-                        aria-label={`Delete ${rule.name}`}
-                        onClick={() => onDeleteRule(rule.id)}
-                      >
-                        <Trash2 size={14} />
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
+              {rules.map((rule) => {
+                const isEditing = editingRuleId === rule.id;
+                return (
+                  <tr key={rule.id} className={isEditing ? 'row-editing' : undefined}>
+                    <td>
+                      <div className="sku-title">
+                        {rule.name}
+                        {!rule.enabled && <span className="sku-sub"> (Disabled)</span>}
+                      </div>
+                    </td>
+                    <td>
+                      <span className="chip">
+                        {rule.scopeType}: {rule.scopeValue}
+                      </span>
+                    </td>
+                    <td className="mono">
+                      {rule.supplierCurrency}
+                      {rule.fxRateOverride !== null ? ` (×${rule.fxRateOverride.toFixed(2)})` : ' (Live)'}
+                    </td>
+                    <td className="num mono">{rule.dutyPct.toFixed(1)}%</td>
+                    <td className="num mono">
+                      ${rule.freightFixed.toFixed(2)}
+                      {rule.freightPct > 0 ? ` + ${rule.freightPct}%` : ''}
+                    </td>
+                    <td className="num mono">{rule.targetMarginFloorPct.toFixed(1)}%</td>
+                    <td className="mono">{rule.rounding}</td>
+                    <td>
+                      <span className={`status-pill ${rule.autoApply ? 'status-applied' : 'status-reverted'}`}>
+                        {rule.autoApply ? 'Scheduled' : 'Manual Queue'}
+                      </span>
+                    </td>
+                    <td className="num">
+                      <div className="toolbar-actions" style={{ justifyContent: 'flex-end' }}>
+                        <button
+                          type="button"
+                          className={`btn btn-sm ${isEditing ? 'btn-primary' : 'btn-secondary'}`}
+                          disabled={busy}
+                          onClick={() => startEdit(rule)}
+                        >
+                          <Pencil size={13} />
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          disabled={busy}
+                          onClick={() =>
+                            onSaveRule({
+                              ...rule,
+                              enabled: !rule.enabled,
+                            })
+                          }
+                        >
+                          {rule.enabled ? 'Disable' : 'Enable'}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-danger btn-sm"
+                          disabled={busy}
+                          aria-label={`Delete ${rule.name}`}
+                          onClick={() => void handleDelete(rule.id)}
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
               {rules.length === 0 && (
                 <tr>
                   <td colSpan={9} className="empty-state">
@@ -169,14 +234,22 @@ export function RulesPanel({
         </div>
       </section>
 
-      <section className="panel">
+      <section ref={formPanelRef} className={`panel ${editingRuleId ? 'panel-editing' : ''}`}>
         <div className="panel-head">
           <div>
-            <h2>Add Landed-Cost Rule</h2>
+            <h2>{editingRuleId ? 'Edit Landed-Cost Rule' : 'Add Landed-Cost Rule'}</h2>
             <p className="panel-sub">
-              Define supplier currency, customs duty, inbound freight, payment fee, and target floor.
+              {editingRuleId
+                ? `Updating "${name || 'rule'}" in place. Preserves existing enabled state (${editingEnabled ? 'Enabled' : 'Disabled'}).`
+                : 'Define supplier currency, customs duty, inbound freight, payment fee, and target floor.'}
             </p>
           </div>
+          {editingRuleId && (
+            <button type="button" className="btn btn-secondary btn-sm" onClick={resetForm}>
+              <X size={14} />
+              Cancel Edit
+            </button>
+          )}
         </div>
         <form onSubmit={handleSubmit} className="panel-body">
           <div className="controls-row" style={{ padding: 0, border: 0, background: 'transparent' }}>
@@ -340,10 +413,17 @@ export function RulesPanel({
                 {!limits.allowAutoReprice ? ' (Automation plan or higher)' : ''}
               </span>
             </label>
-            <button type="submit" className="btn btn-primary" disabled={busy || !name.trim()}>
-              <Plus size={15} />
-              Save Cost Rule
-            </button>
+            <div className="toolbar-actions">
+              {editingRuleId && (
+                <button type="button" className="btn btn-secondary" onClick={resetForm}>
+                  Cancel Edit
+                </button>
+              )}
+              <button type="submit" className="btn btn-primary" disabled={busy || !name.trim()}>
+                {editingRuleId ? <Save size={15} /> : <Plus size={15} />}
+                {editingRuleId ? 'Save Changes' : 'Save Cost Rule'}
+              </button>
+            </div>
           </div>
         </form>
       </section>

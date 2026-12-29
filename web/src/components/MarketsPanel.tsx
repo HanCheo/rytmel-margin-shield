@@ -1,0 +1,585 @@
+import { Download, Globe, Lock, Sparkles } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { applyRounding, roundMoney } from '../lib/landedCost';
+import type { CostRule, FxRates, MarginEvaluation, PlanLimits, RoundingMode } from '../types';
+
+interface MarketConfig {
+  code: 'US' | 'EU' | 'UK' | 'JP' | 'CA';
+  name: string;
+  currency: 'USD' | 'EUR' | 'GBP' | 'JPY' | 'CAD';
+  symbol: string;
+  decimals: 0 | 2;
+  vatPct: number;
+  dutySurchargePct: number;
+  rounding: RoundingMode;
+}
+
+const DEFAULT_MARKETS: MarketConfig[] = [
+  {
+    code: 'US',
+    name: 'United States',
+    currency: 'USD',
+    symbol: '$',
+    decimals: 2,
+    vatPct: 0,
+    dutySurchargePct: 0,
+    rounding: '.99',
+  },
+  {
+    code: 'EU',
+    name: 'European Union',
+    currency: 'EUR',
+    symbol: '€',
+    decimals: 2,
+    vatPct: 20,
+    dutySurchargePct: 4,
+    rounding: '.99',
+  },
+  {
+    code: 'UK',
+    name: 'United Kingdom',
+    currency: 'GBP',
+    symbol: '£',
+    decimals: 2,
+    vatPct: 20,
+    dutySurchargePct: 3,
+    rounding: '.99',
+  },
+  {
+    code: 'JP',
+    name: 'Japan',
+    currency: 'JPY',
+    symbol: '¥',
+    decimals: 0,
+    vatPct: 10,
+    dutySurchargePct: 5,
+    rounding: '.00',
+  },
+  {
+    code: 'CA',
+    name: 'Canada',
+    currency: 'CAD',
+    symbol: 'CA$',
+    decimals: 2,
+    vatPct: 5,
+    dutySurchargePct: 3,
+    rounding: '.99',
+  },
+];
+
+const FALLBACK_FX: Record<string, number> = {
+  USD: 1,
+  EUR: 0.92,
+  GBP: 0.79,
+  JPY: 155.2,
+  CAD: 1.38,
+};
+
+interface MarketsPanelProps {
+  evaluations: MarginEvaluation[];
+  rules: CostRule[];
+  fx: FxRates;
+  limits: PlanLimits;
+  mode: 'demo' | 'live';
+  busy: boolean;
+  onSwitchToMultiMarket: () => Promise<void>;
+  onOpenBilling: () => void;
+}
+
+function formatLocalPrice(value: number | null, market: MarketConfig): string {
+  if (value === null || !Number.isFinite(value)) return '—';
+  return (
+    market.symbol +
+    value.toLocaleString('en-US', {
+      minimumFractionDigits: market.decimals,
+      maximumFractionDigits: market.decimals,
+    })
+  );
+}
+
+function applyMarketRounding(rawLocal: number, mode: RoundingMode, decimals: 0 | 2): number {
+  if (!Number.isFinite(rawLocal) || rawLocal <= 0) return 0;
+  if (decimals === 0) {
+    if (mode === 'none') return Math.round(rawLocal);
+    if (mode === '.00') return Math.ceil(rawLocal / 100) * 100;
+    if (mode === '.95') return Math.ceil(rawLocal / 50) * 50;
+    // .99 equivalent for JPY: round up to X90 (e.g. 14,990)
+    const ceilHundred = Math.ceil((rawLocal + 10) / 100) * 100;
+    const candidate = ceilHundred - 10;
+    return candidate >= rawLocal ? candidate : candidate + 100;
+  }
+  return applyRounding(rawLocal, mode);
+}
+
+function computeMarketMarginPct(
+  grossUsd: number,
+  landedUsd: number,
+  vatPct: number,
+  feePct: number,
+  feeFixed: number,
+): number {
+  if (!Number.isFinite(grossUsd) || grossUsd <= 0) return -100;
+  const exTaxUsd = grossUsd / (1 + vatPct / 100);
+  if (exTaxUsd <= 0) return -100;
+  const netRevUsd = exTaxUsd - grossUsd * (feePct / 100) - feeFixed;
+  return roundMoney(((netRevUsd - landedUsd) / exTaxUsd) * 100);
+}
+
+function solveLocalSafePrice(params: {
+  landedUsd: number;
+  floorPct: number;
+  vatPct: number;
+  feePct: number;
+  feeFixed: number;
+  fxRate: number;
+  rounding: RoundingMode;
+  decimals: 0 | 2;
+}): number | null {
+  const { landedUsd, floorPct, vatPct, feePct, feeFixed, fxRate, rounding, decimals } = params;
+  const denom = (1 - floorPct / 100) / (1 + vatPct / 100) - feePct / 100;
+  if (!Number.isFinite(denom) || denom <= 0.01) return null;
+  const rawGrossUsd = (landedUsd + feeFixed) / denom;
+  const rawLocal = rawGrossUsd * fxRate;
+  let roundedLocal = applyMarketRounding(rawLocal, rounding, decimals);
+
+  const checkMargin = computeMarketMarginPct(
+    roundedLocal / fxRate,
+    landedUsd,
+    vatPct,
+    feePct,
+    feeFixed,
+  );
+  if (checkMargin + 0.005 < floorPct && rounding !== 'none') {
+    roundedLocal = decimals === 0 ? roundedLocal + 100 : roundMoney(roundedLocal + 1);
+  }
+  return roundedLocal;
+}
+
+function csvEscape(v: string | number): string {
+  const s = String(v);
+  return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+}
+
+export function MarketsPanel({
+  evaluations,
+  rules,
+  fx,
+  limits,
+  mode,
+  busy,
+  onSwitchToMultiMarket,
+  onOpenBilling,
+}: MarketsPanelProps) {
+  const [markets, setMarkets] = useState<MarketConfig[]>(DEFAULT_MARKETS);
+  const [activeCode, setActiveCode] = useState<MarketConfig['code']>('EU');
+  const [search, setSearch] = useState('');
+
+  const ruleById = useMemo(() => new Map(rules.map((r) => [r.id, r])), [rules]);
+
+  const activeMarket = useMemo(
+    () => markets.find((m) => m.code === activeCode) ?? markets[0],
+    [markets, activeCode],
+  );
+
+  function getFxRate(currency: MarketConfig['currency']): number {
+    if (currency === 'USD') return 1;
+    const live = fx.rates[currency];
+    return typeof live === 'number' && Number.isFinite(live) && live > 0
+      ? live
+      : (FALLBACK_FX[currency] ?? 1);
+  }
+
+  function updateActiveMarket(patch: Partial<MarketConfig>) {
+    setMarkets((prev) =>
+      prev.map((m) => (m.code === activeMarket.code ? { ...m, ...patch } : m)),
+    );
+  }
+
+  const marketSummaries = useMemo(() => {
+    return markets.map((m) => {
+      const fxRate = getFxRate(m.currency);
+      let needReprice = 0;
+      let totalLiftPct = 0;
+
+      for (const ev of evaluations) {
+        const rule = ev.appliedRuleId ? ruleById.get(ev.appliedRuleId) : null;
+        const feePct = rule?.paymentFeePct ?? 2.9;
+        const feeFixed = rule?.paymentFeeFixed ?? 0.3;
+        const marketLandedUsd = roundMoney(
+          ev.landedCost + ev.baseUnitCost * ev.fxMultiplier * (m.dutySurchargePct / 100),
+        );
+        const currentLocal = applyMarketRounding(ev.variant.price * fxRate, 'none', m.decimals);
+        const currentMargin = computeMarketMarginPct(
+          ev.variant.price,
+          marketLandedUsd,
+          m.vatPct,
+          feePct,
+          feeFixed,
+        );
+        const safeLocal = solveLocalSafePrice({
+          landedUsd: marketLandedUsd,
+          floorPct: ev.targetFloorPct,
+          vatPct: m.vatPct,
+          feePct,
+          feeFixed,
+          fxRate,
+          rounding: m.rounding,
+          decimals: m.decimals,
+        });
+        if (currentMargin < ev.targetFloorPct && safeLocal !== null && safeLocal > currentLocal) {
+          needReprice++;
+          if (currentLocal > 0) {
+            totalLiftPct += ((safeLocal - currentLocal) / currentLocal) * 100;
+          }
+        }
+      }
+
+      return {
+        market: m,
+        fxRate,
+        needReprice,
+        avgLiftPct: needReprice > 0 ? totalLiftPct / needReprice : 0,
+      };
+    });
+  }, [markets, evaluations, ruleById, fx]);
+
+  const rows = useMemo(() => {
+    const fxRate = getFxRate(activeMarket.currency);
+    const q = search.trim().toLowerCase();
+
+    return evaluations
+      .filter((ev) => {
+        if (!q) return true;
+        const hay = `${ev.variant.sku} ${ev.variant.productTitle} ${ev.variant.vendor} ${ev.variant.productType}`.toLowerCase();
+        return hay.includes(q);
+      })
+      .map((ev) => {
+        const rule = ev.appliedRuleId ? ruleById.get(ev.appliedRuleId) : null;
+        const feePct = rule?.paymentFeePct ?? 2.9;
+        const feeFixed = rule?.paymentFeeFixed ?? 0.3;
+        const marketLandedUsd = roundMoney(
+          ev.landedCost + ev.baseUnitCost * ev.fxMultiplier * (activeMarket.dutySurchargePct / 100),
+        );
+        const marketLandedLocal =
+          activeMarket.decimals === 0
+            ? Math.round(marketLandedUsd * fxRate)
+            : roundMoney(marketLandedUsd * fxRate);
+
+        const currentLocal =
+          activeMarket.decimals === 0
+            ? Math.round(ev.variant.price * fxRate)
+            : roundMoney(ev.variant.price * fxRate);
+
+        const currentMarginPct = computeMarketMarginPct(
+          ev.variant.price,
+          marketLandedUsd,
+          activeMarket.vatPct,
+          feePct,
+          feeFixed,
+        );
+
+        const solvedLocal = solveLocalSafePrice({
+          landedUsd: marketLandedUsd,
+          floorPct: ev.targetFloorPct,
+          vatPct: activeMarket.vatPct,
+          feePct,
+          feeFixed,
+          fxRate,
+          rounding: activeMarket.rounding,
+          decimals: activeMarket.decimals,
+        });
+
+        const needsUpdate =
+          currentMarginPct < ev.targetFloorPct && solvedLocal !== null && solvedLocal > currentLocal;
+        const recommendedLocal = needsUpdate ? solvedLocal : currentLocal;
+        const projectedMarginPct = computeMarketMarginPct(
+          recommendedLocal / fxRate,
+          marketLandedUsd,
+          activeMarket.vatPct,
+          feePct,
+          feeFixed,
+        );
+        const status: 'loss' | 'below_floor' | 'healthy' =
+          currentMarginPct < 0
+            ? 'loss'
+            : currentMarginPct < ev.targetFloorPct
+              ? 'below_floor'
+              : 'healthy';
+
+        return {
+          ev,
+          marketLandedLocal,
+          currentLocal,
+          currentMarginPct,
+          recommendedLocal,
+          projectedMarginPct,
+          needsUpdate,
+          status,
+        };
+      })
+      .sort((a, b) => a.currentMarginPct - b.currentMarginPct);
+  }, [evaluations, activeMarket, ruleById, fx, search]);
+
+  const activeFxRate = getFxRate(activeMarket.currency);
+  const mathImpossible = useMemo(() => {
+    return (1 - 0.35) / (1 + activeMarket.vatPct / 100) - 0.029 <= 0.01;
+  }, [activeMarket.vatPct]);
+
+  function handleExportCsv() {
+    if (!limits.allowMultiMarket) return;
+    const headers = [
+      'Handle',
+      'Title',
+      'Variant SKU',
+      'Market',
+      'Currency',
+      'Current Local Price',
+      'Market Safe Price',
+      'VAT / GST %',
+      'Duty Surcharge %',
+      'Projected Net Margin %',
+    ];
+    const lines = [headers.map(csvEscape).join(',')];
+    for (const r of rows) {
+      lines.push(
+        [
+          r.ev.variant.handle,
+          r.ev.variant.productTitle,
+          r.ev.variant.sku,
+          activeMarket.code,
+          activeMarket.currency,
+          r.currentLocal.toFixed(activeMarket.decimals),
+          r.recommendedLocal.toFixed(activeMarket.decimals),
+          activeMarket.vatPct.toFixed(1),
+          activeMarket.dutySurchargePct.toFixed(1),
+          r.projectedMarginPct.toFixed(1),
+        ]
+          .map(csvEscape)
+          .join(','),
+      );
+    }
+    const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `shopify-markets-${activeMarket.code.toLowerCase()}-${activeMarket.currency.toLowerCase()}-pricelist.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  }
+
+  return (
+    <section className="panel">
+      <div className="panel-head">
+        <div>
+          <h2>Multi-Market Margin Floors &amp; Local FX Pricing</h2>
+          <p className="panel-sub">
+            Preview VAT/GST-inclusive local prices and market duty surcharges across international Shopify Markets using live Frankfurter FX rates ({fx.date}).
+          </p>
+        </div>
+        <div className="toolbar-actions">
+          <span className="chip">
+            <Globe size={13} />
+            1 USD = {activeFxRate.toFixed(activeMarket.decimals === 0 ? 2 : 4)} {activeMarket.currency}
+          </span>
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            disabled={!limits.allowMultiMarket || rows.length === 0}
+            onClick={handleExportCsv}
+          >
+            {limits.allowMultiMarket ? <Download size={14} /> : <Lock size={14} />}
+            Download {activeMarket.code} Price List CSV
+          </button>
+        </div>
+      </div>
+
+      {!limits.allowMultiMarket && (
+        <div className="market-gate-bar">
+          <div className="market-gate-copy">
+            <Lock size={15} />
+            <span>
+              Live Multi-Market preview is unlocked below. Exporting Shopify Markets Price List CSVs requires the <strong>Multi-Market ($129/mo)</strong> plan.
+            </span>
+          </div>
+          <div className="toolbar-actions">
+            {mode === 'demo' && (
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                disabled={busy}
+                onClick={() => void onSwitchToMultiMarket()}
+              >
+                <Sparkles size={13} />
+                Switch Sandbox to Multi-Market
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={onOpenBilling}
+            >
+              View Plans &amp; Billing
+            </button>
+          </div>
+        </div>
+      )}
+
+      <div className="market-strip" role="tablist" aria-label="Select Shopify Market">
+        {marketSummaries.map(({ market, fxRate, needReprice, avgLiftPct }) => {
+          const isActive = market.code === activeMarket.code;
+          return (
+            <button
+              key={market.code}
+              type="button"
+              role="tab"
+              aria-selected={isActive}
+              className={`market-tab ${isActive ? 'is-active' : ''}`}
+              onClick={() => setActiveCode(market.code)}
+            >
+              <div className="market-tab-top">
+                <span className="market-tab-name">{market.name}</span>
+                <span className="market-tab-currency mono">{market.currency}</span>
+              </div>
+              <div className="market-tab-meta mono">
+                FX {fxRate.toFixed(market.decimals === 0 ? 1 : 3)} · VAT {market.vatPct}% · +{market.dutySurchargePct}% duty
+              </div>
+              <div className="market-tab-foot">
+                <span className={needReprice > 0 ? 'val-warn mono' : 'val-good mono'}>
+                  {needReprice} SKUs need lift
+                </span>
+                {needReprice > 0 && (
+                  <span className="sku-sub mono">avg +{avgLiftPct.toFixed(1)}%</span>
+                )}
+              </div>
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="controls-row" aria-label="Active market tax and rounding parameters">
+        <div className="field">
+          <label htmlFor="mkt-vat">VAT / GST Included (%)</label>
+          <input
+            id="mkt-vat"
+            type="number"
+            step="0.5"
+            min="0"
+            max="40"
+            value={activeMarket.vatPct}
+            onChange={(e) =>
+              updateActiveMarket({ vatPct: Math.max(0, Number(e.target.value) || 0) })
+            }
+          />
+        </div>
+        <div className="field">
+          <label htmlFor="mkt-duty">Market Duty Surcharge (%)</label>
+          <input
+            id="mkt-duty"
+            type="number"
+            step="0.5"
+            min="0"
+            max="100"
+            value={activeMarket.dutySurchargePct}
+            onChange={(e) =>
+              updateActiveMarket({ dutySurchargePct: Math.max(0, Number(e.target.value) || 0) })
+            }
+          />
+        </div>
+        <div className="field">
+          <label htmlFor="mkt-rounding">Local Rounding ({activeMarket.currency})</label>
+          <select
+            id="mkt-rounding"
+            value={activeMarket.rounding}
+            onChange={(e) => updateActiveMarket({ rounding: e.target.value as RoundingMode })}
+          >
+            <option value=".99">{activeMarket.decimals === 0 ? 'Ends in 90 (e.g. ¥14,990)' : '.99'}</option>
+            <option value=".95">{activeMarket.decimals === 0 ? 'Nearest 50' : '.95'}</option>
+            <option value=".00">{activeMarket.decimals === 0 ? 'Nearest 100' : '.00'}</option>
+            <option value="none">Exact</option>
+          </select>
+        </div>
+        <div className="field">
+          <label htmlFor="mkt-search">Filter SKUs</label>
+          <input
+            id="mkt-search"
+            type="search"
+            placeholder="SKU, product, vendor…"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </div>
+      </div>
+
+      {mathImpossible && (
+        <div className="panel-body" style={{ paddingBottom: 0 }}>
+          <div className="banner banner-loss">
+            VAT/GST % plus payment fees leave too little room to reach the target margin floor. Lower VAT % or adjust rule floor.
+          </div>
+        </div>
+      )}
+
+      <div className="table-scroll">
+        <table className="data-table">
+          <thead>
+            <tr>
+              <th>SKU &amp; Product</th>
+              <th className="num">Local Landed Cost</th>
+              <th className="num">Current Local Price</th>
+              <th className="num">Market Margin %</th>
+              <th className="num">Target Floor</th>
+              <th className="num">Market Safe Price</th>
+              <th className="num">New Margin %</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => {
+              const marginClass =
+                r.status === 'loss'
+                  ? 'val-loss'
+                  : r.status === 'below_floor'
+                    ? 'val-warn'
+                    : 'val-good';
+              return (
+                <tr key={`${activeMarket.code}-${r.ev.variant.variantId}`}>
+                  <td>
+                    <div className="sku-title">
+                      <span className="mono">{r.ev.variant.sku}</span> · {r.ev.variant.productTitle}
+                    </div>
+                    <div className="sku-sub">
+                      {r.ev.variant.vendor} · {r.ev.variant.productType} · Base ${r.ev.variant.price.toFixed(2)} USD
+                    </div>
+                  </td>
+                  <td className="num mono">{formatLocalPrice(r.marketLandedLocal, activeMarket)}</td>
+                  <td className="num mono">{formatLocalPrice(r.currentLocal, activeMarket)}</td>
+                  <td className={`num mono ${marginClass}`}>{r.currentMarginPct.toFixed(1)}%</td>
+                  <td className="num mono">{r.ev.targetFloorPct.toFixed(0)}%</td>
+                  <td className={`num mono ${r.needsUpdate ? 'val-good' : ''}`}>
+                    {r.needsUpdate ? formatLocalPrice(r.recommendedLocal, activeMarket) : 'Keep'}
+                  </td>
+                  <td className="num mono">
+                    {r.needsUpdate ? `${r.projectedMarginPct.toFixed(1)}%` : `${r.currentMarginPct.toFixed(1)}%`}
+                  </td>
+                  <td>
+                    <span className={`status-pill status-${r.status}`}>
+                      {r.status === 'loss' ? 'Loss' : r.status === 'below_floor' ? 'Below Floor' : 'Healthy'}
+                    </span>
+                  </td>
+                </tr>
+              );
+            })}
+            {rows.length === 0 && (
+              <tr>
+                <td colSpan={8} className="empty-state">
+                  No SKUs match "{search}".
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}

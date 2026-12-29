@@ -25,13 +25,17 @@
           <span class="brand-name">Rytmel Margin Shield</span>
         </a>
         <nav class="nav" aria-label="Primary navigation">
-          <a href="#audit-tool">CSV Audit Tool</a>
-          <a href="#architecture">How It Works</a>
-          <a href="#pricing">Pricing</a>
-          <a href="mailto:05.hanch.it@gmail.com">Support</a>
+          <a href="#audit-tool" data-i18n="nav_audit">CSV Audit Tool</a>
+          <a href="#architecture" data-i18n="nav_how">How It Works</a>
+          <a href="#pricing" data-i18n="nav_pricing">Pricing</a>
+          <a href="mailto:05.hanch.it@gmail.com" data-i18n="nav_support">Support</a>
         </nav>
         <div class="topbar-actions">
-          <a class="btn btn-primary" href="./demo/">Launch Sandbox</a>
+          <div class="lang-toggle" role="group" aria-label="Language">
+            <button type="button" class="lang-btn is-active" data-lang="en" aria-pressed="true">EN</button>
+            <button type="button" class="lang-btn" data-lang="ko" aria-pressed="false">한국어</button>
+          </div>
+          <a class="btn btn-primary" href="./demo/" data-i18n="cta_sandbox">Launch Sandbox</a>
         </div>
       </div>
     </header>
@@ -40,43 +44,43 @@
       <section class="hero">
         <div class="container hero-grid">
           <div class="hero-copy">
-            <h1>Protect Shopify margins before tariffs and FX erase them.</h1>
-            <p class="hero-lead">
+            <h1 data-i18n="hero_title">Protect Shopify margins before tariffs and FX erase them.</h1>
+            <p class="hero-lead" data-i18n="hero_lead">
               Simulate customs duty spikes, supplier cost increases, inbound freight, and currency shifts across your catalog—then export a ready-to-import Shopify price file or automate safe repricing with 1-click rollback.
             </p>
             <div class="hero-actions">
-              <a class="btn btn-primary btn-lg" href="#audit-tool">Run Free CSV Audit</a>
-              <a class="btn btn-secondary btn-lg" href="./demo/">Open Shopify App Demo</a>
+              <a class="btn btn-primary btn-lg" href="#audit-tool" data-i18n="hero_cta_audit">Run Free CSV Audit</a>
+              <a class="btn btn-secondary btn-lg" href="./demo/" data-i18n="hero_cta_demo">Open Shopify App Demo</a>
             </div>
             <p class="privacy-note">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
                 <path d="m9 12 2 2 4-4" />
               </svg>
-              <span>100% client-side browser processing. Zero CSV files leave your device. No signup required.</span>
+              <span data-i18n="hero_privacy">100% client-side browser processing. Zero CSV files leave your device. No signup required.</span>
             </p>
           </div>
           <div class="hero-formula" aria-label="Landed cost calculation model">
             <div class="formula-header">
-              <span class="formula-title">Landed Cost &amp; Safe Price Model</span>
-              <span class="formula-badge">Verified Math</span>
+              <span class="formula-title" data-i18n="formula_title">Landed Cost &amp; Safe Price Model</span>
+              <span class="formula-badge" data-i18n="formula_badge">Verified Math</span>
             </div>
             <dl class="formula-list">
               <div>
-                <dt>Landed Cost</dt>
+                <dt data-i18n="formula_landed_dt">Landed Cost</dt>
                 <dd class="mono">(Unit Cost × FX) × (1 + Duty%) + Freight</dd>
               </div>
               <div>
-                <dt>Net Revenue</dt>
+                <dt data-i18n="formula_rev_dt">Net Revenue</dt>
                 <dd class="mono">Price × (1 − Fee%) − Fixed Fee</dd>
               </div>
               <div>
-                <dt>Net Margin %</dt>
+                <dt data-i18n="formula_margin_dt">Net Margin %</dt>
                 <dd class="mono">(Net Revenue − Landed Cost) ÷ Price</dd>
               </div>
               <div>
-                <dt>Safe Price Floor</dt>
-                <dd class="mono">Solved algebraically + .99 / .95 / .00 rounding</dd>
+                <dt data-i18n="formula_floor_dt">Safe Price Floor</dt>
+                <dd class="mono" data-i18n="formula_floor_dd">Solved algebraically + .99 / .95 / .00 rounding</dd>
               </div>
             </dl>
           </div>
@@ -87,13 +91,13 @@
         <div class="container">
           <div class="section-head">
             <div>
-              <h2>Free CSV Margin Risk Audit</h2>
-              <p class="section-sub">
+              <h2 data-i18n="audit_title">Free CSV Margin Risk Audit</h2>
+              <p class="section-sub" data-i18n="audit_sub">
                 Drop a Shopify Product Export CSV or generic supplier cost sheet, or inspect the preloaded 24-SKU cross-border store below.
               </p>
             </div>
             <div class="source-controls">
-              <button type="button" id="btn-load-sample" class="btn btn-secondary">
+              <button type="button" id="btn-load-sample" class="btn btn-secondary" data-i18n="btn_reset_sample">
                 Reset 24-SKU Sample
               </button>
               <label class="btn btn-secondary file-trigger" for="csv-file-input">
@@ -102,7 +106,7 @@
                   <polyline points="17 8 12 3 7 8" />
                   <line x1="12" y1="3" x2="12" y2="15" />
                 </svg>
-                <span>Upload CSV</span>
+                <span data-i18n="btn_upload_csv">Upload CSV</span>
                 <input id="csv-file-input" type="file" accept=".csv,text/csv" />
               </label>
             </div>
@@ -117,112 +121,158 @@
                 </svg>
                 <span id="dataset-status">Loaded sample: 24-SKU Cross-Border Store (USD, EUR, CNY supplier costs)</span>
               </div>
-              <span class="dropzone-hint">Drop Shopify export CSV (<code>Handle, Title, Variant SKU, Variant Price, Cost per item</code>) or click Upload CSV</span>
+              <span class="dropzone-hint" data-i18n="dropzone_hint">Drop Shopify export CSV (Handle, Title, Variant SKU, Variant Price, Cost per item) or click Upload CSV</span>
             </div>
 
             <div id="csv-error" class="inline-alert" role="alert" hidden></div>
+
             <div id="math-warning" class="inline-alert inline-alert-warn" role="status" hidden></div>
 
-            <form id="shock-form" class="controls-grid" aria-label="Landed cost and margin shock controls">
-              <div class="field">
-                <label for="ctrl-cost-pct">Supplier Cost Shift (%)</label>
-                <input id="ctrl-cost-pct" type="number" step="0.5" min="-50" max="200" value="8" />
+            <div class="preset-bar" role="group" aria-label="Scenario presets">
+              <span class="preset-label" data-i18n="presets_label">Scenario Presets</span>
+              <div class="preset-chips">
+                <button type="button" class="preset-chip" data-preset="baseline" aria-pressed="false" data-i18n="preset_baseline">Baseline (0%)</button>
+                <button type="button" class="preset-chip" data-preset="china_tariff" aria-pressed="false" data-i18n="preset_china">China Tariff +25%</button>
+                <button type="button" class="preset-chip" data-preset="eur_fx" aria-pressed="false" data-i18n="preset_fx">EUR/FX Spike +8%</button>
+                <button type="button" class="preset-chip" data-preset="supplier_freight" aria-pressed="false" data-i18n="preset_supplier">Supplier +12% &amp; Freight +$4</button>
               </div>
-              <div class="field">
-                <label for="ctrl-duty-pct">Customs Duty / Tariff (%)</label>
-                <input id="ctrl-duty-pct" type="number" step="0.5" min="0" max="200" value="15" />
-              </div>
-              <div class="field">
-                <label for="ctrl-freight-val">Inbound Freight</label>
-                <div class="input-joined">
-                  <input id="ctrl-freight-val" type="number" step="0.25" min="0" max="500" value="3.50" />
-                  <select id="ctrl-freight-mode" aria-label="Inbound freight unit">
-                    <option value="fixed" selected>$/unit</option>
-                    <option value="pct">% cost</option>
-                  </select>
+            </div>
+
+            <form id="shock-form" class="shock-form" aria-label="Landed cost and margin shock controls">
+              <div class="controls-grid controls-primary">
+                <div class="field">
+                  <label for="ctrl-cost-pct" data-i18n="ctrl_cost">Supplier Cost Shift (%)</label>
+                  <input id="ctrl-cost-pct" type="number" step="0.5" min="-50" max="200" value="8" />
+                </div>
+                <div class="field">
+                  <label for="ctrl-duty-pct" data-i18n="ctrl_duty">Customs Duty / Tariff (%)</label>
+                  <input id="ctrl-duty-pct" type="number" step="0.5" min="0" max="200" value="15" />
+                </div>
+                <div class="field">
+                  <label for="ctrl-fx-pct" data-i18n="ctrl_fx">FX Shift (%)</label>
+                  <input id="ctrl-fx-pct" type="number" step="0.5" min="-40" max="100" value="6" />
+                </div>
+                <div class="field">
+                  <label for="ctrl-floor-pct" data-i18n="ctrl_floor">Target Margin Floor (%)</label>
+                  <input id="ctrl-floor-pct" type="number" step="1" min="5" max="90" value="35" />
                 </div>
               </div>
-              <div class="field">
-                <label for="ctrl-fx-pct">FX Shift (%)</label>
-                <input id="ctrl-fx-pct" type="number" step="0.5" min="-40" max="100" value="6" />
-              </div>
-              <div class="field">
-                <label for="ctrl-fee-pct">Payment Fee (%)</label>
-                <input id="ctrl-fee-pct" type="number" step="0.1" min="0" max="25" value="2.9" />
-              </div>
-              <div class="field">
-                <label for="ctrl-fee-fixed">Payment Fixed ($)</label>
-                <input id="ctrl-fee-fixed" type="number" step="0.05" min="0" max="10" value="0.30" />
-              </div>
-              <div class="field">
-                <label for="ctrl-floor-pct">Target Margin Floor (%)</label>
-                <input id="ctrl-floor-pct" type="number" step="1" min="5" max="90" value="35" />
-              </div>
-              <div class="field">
-                <label for="ctrl-rounding">Psych Rounding</label>
-                <select id="ctrl-rounding">
-                  <option value=".99" selected>.99</option>
-                  <option value=".95">.95</option>
-                  <option value=".00">.00</option>
-                  <option value="none">Exact</option>
-                </select>
-              </div>
-              <div class="field">
-                <label for="ctrl-units">Est. Monthly Units / SKU</label>
-                <input id="ctrl-units" type="number" step="5" min="1" max="10000" value="45" />
-              </div>
+
+              <details class="advanced-controls">
+                <summary class="advanced-summary">
+                  <span class="advanced-title" data-i18n="advanced_title">Advanced: Freight, payment fees, rounding &amp; volume</span>
+                  <span id="advanced-summary-text" class="advanced-meta mono">Freight $3.50 · Fee 2.9%+$0.30 · .99 · 45 u/mo</span>
+                </summary>
+                <div class="controls-grid controls-secondary">
+                  <div class="field">
+                    <label for="ctrl-freight-val" data-i18n="ctrl_freight">Inbound Freight</label>
+                    <div class="input-joined">
+                      <input id="ctrl-freight-val" type="number" step="0.25" min="0" max="500" value="3.50" />
+                      <select id="ctrl-freight-mode" aria-label="Inbound freight unit">
+                        <option value="fixed" selected data-i18n="opt_fixed">$/unit</option>
+                        <option value="pct" data-i18n="opt_pct">% cost</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div class="field">
+                    <label for="ctrl-fee-pct" data-i18n="ctrl_fee_pct">Payment Fee (%)</label>
+                    <input id="ctrl-fee-pct" type="number" step="0.1" min="0" max="25" value="2.9" />
+                  </div>
+                  <div class="field">
+                    <label for="ctrl-fee-fixed" data-i18n="ctrl_fee_fixed">Payment Fixed ($)</label>
+                    <input id="ctrl-fee-fixed" type="number" step="0.05" min="0" max="10" value="0.30" />
+                  </div>
+                  <div class="field">
+                    <label for="ctrl-rounding" data-i18n="ctrl_rounding">Psych Rounding</label>
+                    <select id="ctrl-rounding">
+                      <option value=".99" selected>.99</option>
+                      <option value=".95">.95</option>
+                      <option value=".00">.00</option>
+                      <option value="none" data-i18n="opt_exact">Exact</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label for="ctrl-units" data-i18n="ctrl_units">Est. Monthly Units / SKU</label>
+                    <input id="ctrl-units" type="number" step="5" min="1" max="10000" value="45" />
+                  </div>
+                </div>
+              </details>
             </form>
 
             <div class="summary-strip" aria-label="Financial impact summary">
               <div class="summary-cell">
-                <span class="summary-label">Loss-Making SKUs (&lt;0%)</span>
+                <span class="summary-label" data-i18n="kpi_loss_label">Loss-Making SKUs (&lt;0%)</span>
                 <strong id="kpi-loss" class="summary-val val-loss mono">0</strong>
               </div>
               <div class="summary-cell">
-                <span class="summary-label">Below Floor SKUs</span>
+                <span class="summary-label" data-i18n="kpi_below_label">Below Floor SKUs</span>
                 <strong id="kpi-below" class="summary-val val-warn mono">0</strong>
               </div>
               <div class="summary-cell">
-                <span class="summary-label">Est. Monthly Margin Bleed</span>
+                <span class="summary-label" data-i18n="kpi_bleed_label">Est. Monthly Margin Bleed</span>
                 <strong id="kpi-bleed" class="summary-val val-loss mono">$0</strong>
               </div>
               <div class="summary-cell">
-                <span class="summary-label">Protected Monthly Profit</span>
+                <span class="summary-label" data-i18n="kpi_protected_label">Protected Monthly Profit</span>
                 <strong id="kpi-protected" class="summary-val val-good mono">$0</strong>
               </div>
             </div>
 
             <div class="table-toolbar">
-              <div class="filter-pills" role="tablist" aria-label="Filter SKUs by margin health">
-                <button type="button" class="pill is-active" data-filter="all" role="tab" aria-selected="true">
-                  All <span id="count-all" class="pill-count mono">0</span>
-                </button>
-                <button type="button" class="pill" data-filter="loss" role="tab" aria-selected="false">
-                  Loss <span id="count-loss" class="pill-count mono">0</span>
-                </button>
-                <button type="button" class="pill" data-filter="below_floor" role="tab" aria-selected="false">
-                  Below Floor <span id="count-below" class="pill-count mono">0</span>
-                </button>
-                <button type="button" class="pill" data-filter="healthy" role="tab" aria-selected="false">
-                  Healthy <span id="count-healthy" class="pill-count mono">0</span>
-                </button>
-              </div>
-              <div class="toolbar-right">
-                <label class="sort-control" for="ctrl-sort">
-                  <span>Sort</span>
-                  <select id="ctrl-sort">
-                    <option value="bleed" selected>Highest Bleed</option>
-                    <option value="margin">Lowest Margin %</option>
-                    <option value="delta">Largest Price Delta</option>
-                    <option value="sku">SKU (A–Z)</option>
+              <div class="toolbar-filters">
+                <div class="filter-pills" role="tablist" aria-label="Filter SKUs by margin health">
+                  <button type="button" class="pill is-active" data-filter="all" role="tab" aria-selected="true">
+                    <span data-i18n="pill_all">All</span> <span id="count-all" class="pill-count mono">0</span>
+                  </button>
+                  <button type="button" class="pill" data-filter="loss" role="tab" aria-selected="false">
+                    <span data-i18n="pill_loss">Loss</span> <span id="count-loss" class="pill-count mono">0</span>
+                  </button>
+                  <button type="button" class="pill" data-filter="below_floor" role="tab" aria-selected="false">
+                    <span data-i18n="pill_below">Below Floor</span> <span id="count-below" class="pill-count mono">0</span>
+                  </button>
+                  <button type="button" class="pill" data-filter="healthy" role="tab" aria-selected="false">
+                    <span data-i18n="pill_healthy">Healthy</span> <span id="count-healthy" class="pill-count mono">0</span>
+                  </button>
+                </div>
+                <div class="search-controls">
+                  <input
+                    id="ctrl-search"
+                    type="search"
+                    class="toolbar-input"
+                    placeholder="Search SKU, product, vendor, type…"
+                    data-i18n-placeholder="search_placeholder"
+                    aria-label="Search SKUs by SKU, product, vendor, or type"
+                  />
+                  <select id="ctrl-vendor" class="toolbar-select" aria-label="Filter by vendor">
+                    <option value="">All Vendors</option>
                   </select>
-                </label>
-                <button type="button" id="btn-export-shopify" class="btn btn-primary btn-sm">
-                  Download Shopify Price Update CSV
-                </button>
-                <button type="button" id="btn-export-report" class="btn btn-secondary btn-sm">
-                  Download Margin Risk Report CSV
-                </button>
+                  <label class="sort-control" for="ctrl-sort">
+                    <span data-i18n="sort_label">Sort</span>
+                    <select id="ctrl-sort">
+                      <option value="bleed" selected data-i18n="sort_bleed">Highest Bleed</option>
+                      <option value="margin" data-i18n="sort_margin">Lowest Margin %</option>
+                      <option value="delta" data-i18n="sort_delta">Largest Price Delta</option>
+                      <option value="sku" data-i18n="sort_sku">SKU (A–Z)</option>
+                    </select>
+                  </label>
+                </div>
+              </div>
+              <div class="export-bar">
+                <div class="export-meta">
+                  <span id="export-preserve-badge" class="preserve-badge">Shopify multi-variant format (8 columns)</span>
+                  <label class="cost-toggle" for="ctrl-export-cost">
+                    <input id="ctrl-export-cost" type="checkbox" />
+                    <span data-i18n="export_cost_toggle">Update Cost per item column</span>
+                  </label>
+                </div>
+                <div class="export-buttons">
+                  <button type="button" id="btn-export-shopify" class="btn btn-primary btn-sm" data-i18n="btn_export_shopify">
+                    Download Shopify Price Update CSV
+                  </button>
+                  <button type="button" id="btn-export-report" class="btn btn-secondary btn-sm" data-i18n="btn_export_report">
+                    Download Margin Risk Report CSV
+                  </button>
+                </div>
               </div>
             </div>
 
@@ -230,14 +280,14 @@
               <table class="audit-table">
                 <thead>
                   <tr>
-                    <th scope="col">SKU</th>
-                    <th scope="col">Product</th>
-                    <th scope="col" class="num">Current Price</th>
-                    <th scope="col" class="num">Landed Cost</th>
-                    <th scope="col" class="num">Shocked Margin</th>
-                    <th scope="col" class="num">Safe Price</th>
-                    <th scope="col" class="num">Delta</th>
-                    <th scope="col">Status</th>
+                    <th scope="col" data-i18n="th_sku">SKU</th>
+                    <th scope="col" data-i18n="th_product">Product</th>
+                    <th scope="col" class="num" data-i18n="th_price">Current Price</th>
+                    <th scope="col" class="num" data-i18n="th_landed">Landed Cost</th>
+                    <th scope="col" class="num" data-i18n="th_margin">Shocked Margin</th>
+                    <th scope="col" class="num" data-i18n="th_safe">Safe Price</th>
+                    <th scope="col" class="num" data-i18n="th_delta">Delta</th>
+                    <th scope="col" data-i18n="th_status">Status</th>
                   </tr>
                 </thead>
                 <tbody id="audit-tbody"></tbody>
@@ -251,30 +301,30 @@
         <div class="container">
           <div class="section-head">
             <div>
-              <h2>Built for High-Volume Shopify Operators</h2>
-              <p class="section-sub">
+              <h2 data-i18n="arch_title">Built for High-Volume Shopify Operators</h2>
+              <p class="section-sub" data-i18n="arch_sub">
                 Go beyond one-off spreadsheets. Connect Rytmel Margin Shield inside Shopify Admin for continuous FX, duty, and supplier cost governance.
               </p>
             </div>
-            <a class="btn btn-secondary" href="./demo/">Inspect Embedded App Sandbox</a>
+            <a class="btn btn-secondary" href="./demo/" data-i18n="arch_cta">Inspect Embedded App Sandbox</a>
           </div>
 
           <div class="ledger-rows">
             <article class="ledger-row">
-              <h3>Scoped Landed-Cost &amp; FX Rules</h3>
-              <p>
+              <h3 data-i18n="ledger_1_h">Scoped Landed-Cost &amp; FX Rules</h3>
+              <p data-i18n="ledger_1_p">
                 Assign duty rates, inbound freight, payment fees, and target margin floors by Vendor, Product Type, Tag, or Global catalog. Live EUR/GBP/CNY/JPY rates sync from Frankfurter with instant manual FX overrides.
               </p>
             </article>
             <article class="ledger-row">
-              <h3>Supplier CSV Diff &amp; Dry-Run Approval Queue</h3>
-              <p>
+              <h3 data-i18n="ledger_2_h">Supplier CSV Diff &amp; Dry-Run Approval Queue</h3>
+              <p data-i18n="ledger_2_p">
                 Upload a vendor cost sheet to inspect matched vs. unmatched SKUs, exact landed-cost deltas, and margin violations before mutating a single live Shopify variant.
               </p>
             </article>
             <article class="ledger-row">
-              <h3>Snapshot-First Verified 1-Click Rollback</h3>
-              <p>
+              <h3 data-i18n="ledger_3_h">Snapshot-First Verified 1-Click Rollback</h3>
+              <p data-i18n="ledger_3_p">
                 Every mutation snapshots prior price, compare-at price, and unit cost. Partial mid-flight errors still preserve exact rollback snapshots for every mutated variant.
               </p>
             </article>
@@ -286,8 +336,8 @@
         <div class="container">
           <div class="section-head">
             <div>
-              <h2>Transparent Pricing for Margin Protection</h2>
-              <p class="section-sub">
+              <h2 data-i18n="pricing_title">Transparent Pricing for Margin Protection</h2>
+              <p class="section-sub" data-i18n="pricing_sub">
                 Start free with the client-side CSV audit or 100-variant Shopify audit. All paid plans include a 14-day free trial via Shopify Billing.
               </p>
             </div>
@@ -297,49 +347,49 @@
             <article class="plan-card">
               <div class="plan-head">
                 <h3>Shield</h3>
-                <p class="plan-price"><span class="mono">$49</span><span>/mo</span></p>
-                <p class="plan-trial">14-day free trial · Billed via Shopify</p>
+                <p class="plan-price"><span class="mono">$49</span><span data-i18n="per_mo">/mo</span></p>
+                <p class="plan-trial" data-i18n="plan_trial">14-day free trial · Billed via Shopify</p>
               </div>
               <ul class="plan-features">
-                <li>Up to 1,000 variants per synchronous job</li>
-                <li>15 scoped landed-cost &amp; FX rules</li>
-                <li>Supplier CSV diff &amp; dry-run approval queue</li>
-                <li>30-day verified 1-click rollback snapshots</li>
+                <li data-i18n="plan_s_1">Up to 1,000 variants per synchronous job</li>
+                <li data-i18n="plan_s_2">15 scoped landed-cost &amp; FX rules</li>
+                <li data-i18n="plan_s_3">Supplier CSV diff, custom price overrides &amp; dry-run queue</li>
+                <li data-i18n="plan_s_4">30-day verified 1-click rollback snapshots</li>
               </ul>
-              <a class="btn btn-secondary btn-block" href="./demo/">Try in Interactive Sandbox</a>
+              <a class="btn btn-secondary btn-block" href="./demo/" data-i18n="plan_s_cta">Try in Interactive Sandbox</a>
             </article>
 
             <article class="plan-card plan-featured">
               <div class="plan-head">
                 <div class="plan-title-row">
                   <h3>Automation</h3>
-                  <span class="plan-tag">Most Popular</span>
+                  <span class="plan-tag" data-i18n="plan_popular">Most Popular</span>
                 </div>
-                <p class="plan-price"><span class="mono">$79</span><span>/mo</span></p>
-                <p class="plan-trial">14-day free trial · Billed via Shopify</p>
+                <p class="plan-price"><span class="mono">$79</span><span data-i18n="per_mo">/mo</span></p>
+                <p class="plan-trial" data-i18n="plan_trial">14-day free trial · Billed via Shopify</p>
               </div>
               <ul class="plan-features">
-                <li>Up to 2,500 variants per synchronous job</li>
-                <li>50 scoped landed-cost &amp; FX rules</li>
-                <li>Scheduled FX &amp; margin-floor auto-repricing</li>
-                <li>60-day verified 1-click rollback snapshots</li>
+                <li data-i18n="plan_a_1">Up to 2,500 variants per synchronous job</li>
+                <li data-i18n="plan_a_2">50 scoped landed-cost &amp; FX rules</li>
+                <li data-i18n="plan_a_3">Scheduled FX &amp; margin-floor auto-repricing</li>
+                <li data-i18n="plan_a_4">60-day verified 1-click rollback snapshots</li>
               </ul>
-              <a class="btn btn-primary btn-block" href="./demo/">Launch Automation Demo</a>
+              <a class="btn btn-primary btn-block" href="./demo/" data-i18n="plan_a_cta">Launch Automation Demo</a>
             </article>
 
             <article class="plan-card">
               <div class="plan-head">
                 <h3>Multi-Market</h3>
-                <p class="plan-price"><span class="mono">$129</span><span>/mo</span></p>
-                <p class="plan-trial">14-day free trial · Billed via Shopify</p>
+                <p class="plan-price"><span class="mono">$129</span><span data-i18n="per_mo">/mo</span></p>
+                <p class="plan-trial" data-i18n="plan_trial">14-day free trial · Billed via Shopify</p>
               </div>
               <ul class="plan-features">
-                <li>Up to 5,000 variants per synchronous job</li>
-                <li>200 rules across multi-currency suppliers</li>
-                <li>Scheduled auto-repricing + multi-market floors</li>
-                <li>90-day rollback history (up to 150k rows)</li>
+                <li data-i18n="plan_m_1">Up to 5,000 variants per synchronous job</li>
+                <li data-i18n="plan_m_2">200 rules across multi-currency suppliers</li>
+                <li data-i18n="plan_m_3">Multi-market VAT/GST, local FX floors &amp; Price List CSV</li>
+                <li data-i18n="plan_m_4">90-day rollback history (up to 150k rows)</li>
               </ul>
-              <a class="btn btn-secondary btn-block" href="mailto:05.hanch.it@gmail.com?subject=Rytmel%20Margin%20Shield%20Multi-Market">Contact Support</a>
+              <a class="btn btn-secondary btn-block" href="./demo/?tab=markets" data-i18n="plan_m_cta">Explore Multi-Market Demo</a>
             </article>
           </div>
         </div>
@@ -353,8 +403,8 @@
           <span>Rytmel Margin Shield</span>
         </div>
         <div class="footer-links">
-          <a href="#audit-tool">Free CSV Audit</a>
-          <a href="./demo/">Embedded App Sandbox</a>
+          <a href="#audit-tool" data-i18n="footer_audit">Free CSV Audit</a>
+          <a href="./demo/" data-i18n="footer_demo">Embedded App Sandbox</a>
           <a href="mailto:05.hanch.it@gmail.com">05.hanch.it@gmail.com</a>
         </div>
       </div>

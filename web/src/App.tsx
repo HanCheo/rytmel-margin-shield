@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   CreditCard,
   FileSpreadsheet,
+  Globe,
   History,
   RefreshCw,
   RotateCcw,
@@ -11,6 +12,7 @@ import {
   SlidersHorizontal,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { MarketsPanel } from './components/MarketsPanel';
 import { RulesPanel } from './components/RulesPanel';
 import { SupplierCsvPanel } from './components/SupplierCsvPanel';
 import {
@@ -26,11 +28,13 @@ import {
   saveRule,
   subscribePlan,
 } from './lib/apiClient';
+import { roundMoney } from './lib/landedCost';
 import type {
   AuditResponse,
   BillingInterval,
   BillingTier,
   CostRule,
+  MarginEvaluation,
   MarginStatus,
   PlanLimits,
   RepriceJob,
@@ -38,7 +42,54 @@ import type {
   ShockParams,
 } from './types';
 
-type TabKey = 'audit' | 'rules' | 'supplier' | 'history' | 'billing';
+type TabKey = 'audit' | 'rules' | 'supplier' | 'markets' | 'history' | 'billing';
+
+const SHOCK_PRESETS: Array<{ id: string; label: string; shock: ShockParams }> = [
+  {
+    id: 'baseline',
+    label: 'Baseline (0%)',
+    shock: { costChangePct: 0, extraDutyPct: 0, fxShockPct: 0, extraFreightFixed: 0 },
+  },
+  {
+    id: 'china_tariff',
+    label: 'China Tariff +25%',
+    shock: { costChangePct: 0, extraDutyPct: 25, fxShockPct: 0, extraFreightFixed: 0 },
+  },
+  {
+    id: 'eur_fx',
+    label: 'EUR/FX Spike +8%',
+    shock: { costChangePct: 0, extraDutyPct: 0, fxShockPct: 8, extraFreightFixed: 0 },
+  },
+  {
+    id: 'supplier_freight',
+    label: 'Supplier +12% & Freight +$4',
+    shock: { costChangePct: 12, extraDutyPct: 0, fxShockPct: 0, extraFreightFixed: 4 },
+  },
+];
+
+function getInitialTab(): TabKey {
+  const param = new URLSearchParams(window.location.search).get('tab');
+  if (
+    param === 'audit' ||
+    param === 'rules' ||
+    param === 'supplier' ||
+    param === 'markets' ||
+    param === 'history' ||
+    param === 'billing'
+  ) {
+    return param;
+  }
+  return 'audit';
+}
+
+function sameShock(a: ShockParams, b: ShockParams): boolean {
+  return (
+    Math.abs(a.costChangePct - b.costChangePct) < 0.001 &&
+    Math.abs(a.extraDutyPct - b.extraDutyPct) < 0.001 &&
+    Math.abs(a.fxShockPct - b.fxShockPct) < 0.001 &&
+    Math.abs(a.extraFreightFixed - b.extraFreightFixed) < 0.001
+  );
+}
 
 function fmtMoney(v: number | null): string {
   if (v === null || !Number.isFinite(v)) return '—';
@@ -56,7 +107,7 @@ function statusText(status: MarginStatus): string {
 }
 
 export function App() {
-  const [tab, setTab] = useState<TabKey>('audit');
+  const [tab, setTab] = useState<TabKey>(getInitialTab);
   const [audit, setAudit] = useState<AuditResponse | null>(null);
   const [jobs, setJobs] = useState<RepriceJob[]>([]);
   const [plans, setPlans] = useState<PlanLimits[]>([]);
@@ -67,7 +118,11 @@ export function App() {
     extraFreightFixed: 0,
   });
   const [statusFilter, setStatusFilter] = useState<'all' | MarginStatus>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [vendorFilter, setVendorFilter] = useState('');
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [priceOverrides, setPriceOverrides] = useState<Record<string, number>>({});
+  const [priceDrafts, setPriceDrafts] = useState<Record<string, string>>({});
   const [dryRunOpen, setDryRunOpen] = useState(false);
   const [expandedJobId, setExpandedJobId] = useState<string | null>(null);
   const [billingInterval, setBillingInterval] = useState<BillingInterval>('EVERY_30_DAYS');
@@ -106,20 +161,128 @@ export function App() {
     void loadAll(shock);
   }, [loadAll, shock]);
 
-  const filteredEvaluations = useMemo(() => {
+  const ruleById = useMemo(
+    () => new Map((audit?.rules ?? []).map((r) => [r.id, r])),
+    [audit?.rules],
+  );
+
+  const computeEffectiveMetrics = useCallback(
+    (ev: MarginEvaluation) => {
+      const overrideVal = priceOverrides[ev.variant.variantId];
+      const hasOverride =
+        typeof overrideVal === 'number' && Number.isFinite(overrideVal) && overrideVal > 0;
+      const effectivePrice = hasOverride ? overrideVal : ev.recommendedPrice;
+      const rule = ev.appliedRuleId ? ruleById.get(ev.appliedRuleId) : null;
+      const feePct = rule?.paymentFeePct ?? 2.9;
+      const feeFixed = rule?.paymentFeeFixed ?? 0.3;
+
+      if (effectivePrice === null) {
+        return {
+          hasOverride: false,
+          effectivePrice: null,
+          effectiveMarginPct: ev.netMarginPct,
+          effectiveDelta: null,
+          belowFloor: false,
+          projectedMonthlyGain: 0,
+        };
+      }
+
+      const nextNetRev = effectivePrice * (1 - feePct / 100) - feeFixed;
+      const effectiveMarginPct = roundMoney(
+        ((nextNetRev - ev.landedCost) / effectivePrice) * 100,
+      );
+      const effectiveDelta = roundMoney(effectivePrice - ev.variant.price);
+      const belowFloor = effectiveMarginPct + 0.005 < ev.targetFloorPct;
+      const currentUnitProfit = ev.netRevenue - ev.landedCost;
+      const nextUnitProfit = nextNetRev - ev.landedCost;
+      const projectedMonthlyGain = roundMoney(
+        Math.max(0, (nextUnitProfit - currentUnitProfit) * ev.monthlyUnits),
+      );
+
+      return {
+        hasOverride,
+        effectivePrice,
+        effectiveMarginPct,
+        effectiveDelta,
+        belowFloor,
+        projectedMonthlyGain,
+      };
+    },
+    [priceOverrides, ruleById],
+  );
+
+  const vendors = useMemo(() => {
     if (!audit) return [];
+    return Array.from(
+      new Set(audit.evaluations.map((e) => e.variant.vendor.trim()).filter(Boolean)),
+    ).sort((a, b) => a.localeCompare(b));
+  }, [audit]);
+
+  const scopedEvaluations = useMemo(() => {
+    if (!audit) return [];
+    const q = searchQuery.trim().toLowerCase();
+    return audit.evaluations.filter((e) => {
+      if (vendorFilter && e.variant.vendor.trim() !== vendorFilter) return false;
+      if (q) {
+        const haystack = `${e.variant.sku} ${e.variant.productTitle} ${e.variant.vendor} ${e.variant.productType}`.toLowerCase();
+        if (!haystack.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [audit, searchQuery, vendorFilter]);
+
+  const scopedCounts = useMemo(() => {
+    let loss = 0;
+    let below = 0;
+    let healthy = 0;
+    for (const e of scopedEvaluations) {
+      if (e.status === 'loss') loss++;
+      else if (e.status === 'below_floor') below++;
+      else healthy++;
+    }
+    return { all: scopedEvaluations.length, loss, below, healthy };
+  }, [scopedEvaluations]);
+
+  const filteredEvaluations = useMemo(() => {
     const list =
       statusFilter === 'all'
-        ? audit.evaluations
-        : audit.evaluations.filter((e) => e.status === statusFilter);
-    return [...list].sort((a, b) => b.monthlyBleed - a.monthlyBleed || a.netMarginPct - b.netMarginPct);
-  }, [audit, statusFilter]);
+        ? scopedEvaluations
+        : scopedEvaluations.filter((e) => e.status === statusFilter);
+    return [...list].sort(
+      (a, b) => b.monthlyBleed - a.monthlyBleed || a.netMarginPct - b.netMarginPct,
+    );
+  }, [scopedEvaluations, statusFilter]);
 
-  const selectedProposals = useMemo<RepriceProposalItem[]>(() => {
+  const visibleActionableIds = useMemo(
+    () =>
+      filteredEvaluations
+        .filter((e) => computeEffectiveMetrics(e).effectivePrice !== null)
+        .map((e) => e.variant.variantId),
+    [filteredEvaluations, computeEffectiveMetrics],
+  );
+
+  const protectedMonthlyProfitLive = useMemo(() => {
+    if (!audit) return 0;
+    return roundMoney(
+      audit.evaluations.reduce(
+        (sum, ev) => sum + computeEffectiveMetrics(ev).projectedMonthlyGain,
+        0,
+      ),
+    );
+  }, [audit, computeEffectiveMetrics]);
+
+  const selectedProposals = useMemo<
+    Array<RepriceProposalItem & { isCustom: boolean; belowFloor: boolean; targetFloorPct: number }>
+  >(() => {
     if (!audit) return [];
-    return audit.evaluations
-      .filter((e) => selectedIds.has(e.variant.variantId) && e.recommendedPrice !== null)
-      .map((e) => ({
+    const items: Array<
+      RepriceProposalItem & { isCustom: boolean; belowFloor: boolean; targetFloorPct: number }
+    > = [];
+    for (const e of audit.evaluations) {
+      if (!selectedIds.has(e.variant.variantId)) continue;
+      const metrics = computeEffectiveMetrics(e);
+      if (metrics.effectivePrice === null) continue;
+      items.push({
         productId: e.variant.productId,
         variantId: e.variant.variantId,
         inventoryItemId: e.variant.inventoryItemId,
@@ -127,16 +290,66 @@ export function App() {
         productTitle: e.variant.productTitle,
         variantTitle: e.variant.variantTitle,
         priorPrice: e.variant.price,
-        nextPrice: e.recommendedPrice!,
+        nextPrice: metrics.effectivePrice,
         priorCompareAtPrice: e.variant.compareAtPrice,
         nextCompareAtPrice: e.variant.compareAtPrice,
         priorUnitCost: e.variant.unitCost,
         nextUnitCost: e.baseUnitCost,
         priorMarginPct: e.netMarginPct,
-        nextMarginPct: e.targetFloorPct,
+        nextMarginPct: metrics.effectiveMarginPct,
         landedCost: e.landedCost,
-      }));
-  }, [audit, selectedIds]);
+        isCustom: metrics.hasOverride,
+        belowFloor: metrics.belowFloor,
+        targetFloorPct: e.targetFloorPct,
+      });
+    }
+    return items;
+  }, [audit, selectedIds, computeEffectiveMetrics]);
+
+  function handleOverrideChange(variantId: string, rawValue: string) {
+    setPriceDrafts((prev) => ({ ...prev, [variantId]: rawValue }));
+    const parsed = Number(rawValue);
+    if (rawValue.trim() === '' || !Number.isFinite(parsed) || parsed <= 0) {
+      setPriceOverrides((prev) => {
+        if (!(variantId in prev)) return prev;
+        const next = { ...prev };
+        delete next[variantId];
+        return next;
+      });
+      return;
+    }
+    setPriceOverrides((prev) => ({ ...prev, [variantId]: roundMoney(parsed) }));
+    setSelectedIds((prev) => {
+      if (prev.has(variantId)) return prev;
+      const next = new Set(prev);
+      next.add(variantId);
+      return next;
+    });
+  }
+
+  function handleOverrideBlur(variantId: string, recommendedPrice: number | null) {
+    const val = priceOverrides[variantId];
+    if (val === undefined || (recommendedPrice !== null && Math.abs(val - recommendedPrice) < 0.001)) {
+      resetOverride(variantId);
+      return;
+    }
+    setPriceDrafts((prev) => ({ ...prev, [variantId]: val.toFixed(2) }));
+  }
+
+  function resetOverride(variantId: string) {
+    setPriceOverrides((prev) => {
+      if (!(variantId in prev)) return prev;
+      const next = { ...prev };
+      delete next[variantId];
+      return next;
+    });
+    setPriceDrafts((prev) => {
+      if (!(variantId in prev)) return prev;
+      const next = { ...prev };
+      delete next[variantId];
+      return next;
+    });
+  }
 
   function toggleVariant(variantId: string) {
     setSelectedIds((prev) => {
@@ -152,11 +365,25 @@ export function App() {
     setBusy(true);
     setNotice(null);
     try {
+      const payloadProposals: RepriceProposalItem[] = selectedProposals.map(
+        ({ isCustom: _c, belowFloor: _b, targetFloorPct: _f, ...proposal }) => proposal,
+      );
       const job = await applyReprice({
-        label: `Margin Guardrail Reprice (${selectedProposals.length} SKUs)`,
+        label: `Margin Guardrail Reprice (${payloadProposals.length} SKUs)`,
         source: 'manual',
         updateUnitCost: false,
-        proposals: selectedProposals,
+        proposals: payloadProposals,
+      });
+      const appliedIds = new Set(payloadProposals.map((p) => p.variantId));
+      setPriceOverrides((prev) => {
+        const next = { ...prev };
+        for (const id of appliedIds) delete next[id];
+        return next;
+      });
+      setPriceDrafts((prev) => {
+        const next = { ...prev };
+        for (const id of appliedIds) delete next[id];
+        return next;
       });
       setDryRunOpen(false);
       setNotice({
@@ -256,6 +483,11 @@ export function App() {
 
   function handleResetDemo() {
     resetDemoState();
+    setPriceOverrides({});
+    setPriceDrafts({});
+    setSearchQuery('');
+    setVendorFilter('');
+    setStatusFilter('all');
     setShock({ costChangePct: 0, extraDutyPct: 0, fxShockPct: 0, extraFreightFixed: 0 });
     setNotice({ kind: 'good', text: 'Reset interactive demo catalog, rules, and snapshots.' });
   }
@@ -329,6 +561,15 @@ export function App() {
           </button>
           <button
             type="button"
+            className={`tab-btn ${tab === 'markets' ? 'is-active' : ''}`}
+            onClick={() => setTab('markets')}
+          >
+            <Globe size={15} />
+            Markets &amp; FX
+            <span className="tab-badge mono">5</span>
+          </button>
+          <button
+            type="button"
             className={`tab-btn ${tab === 'history' ? 'is-active' : ''}`}
             onClick={() => setTab('history')}
           >
@@ -397,7 +638,7 @@ export function App() {
               <div className="kpi-cell">
                 <span className="kpi-label">Protected Monthly Profit</span>
                 <strong className="kpi-val val-good mono">
-                  +{fmtWhole(audit.summary.protectedMonthlyProfit)}/mo
+                  +{fmtWhole(protectedMonthlyProfitLive)}/mo
                 </strong>
               </div>
             </div>
@@ -407,7 +648,7 @@ export function App() {
                 <div>
                   <h2>Margin Violations &amp; Reprice Approval Queue</h2>
                   <p className="panel-sub">
-                    Test additional tariff, supplier cost, or FX shocks on top of active rules, then snapshot and apply safe prices.
+                    Test additional tariff, supplier cost, or FX shocks on top of active rules, fine-tune individual Safe Prices, then snapshot and apply.
                   </p>
                 </div>
                 <button
@@ -418,6 +659,26 @@ export function App() {
                 >
                   Dry-Run &amp; Apply ({selectedProposals.length} SKUs)
                 </button>
+              </div>
+
+              <div className="preset-bar" role="group" aria-label="Scenario presets">
+                <span className="preset-label">Scenario Presets</span>
+                <div className="preset-chips">
+                  {SHOCK_PRESETS.map((preset) => {
+                    const active = sameShock(shock, preset.shock);
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        className={`preset-chip ${active ? 'is-active' : ''}`}
+                        aria-pressed={active}
+                        onClick={() => setShock({ ...preset.shock })}
+                      >
+                        {preset.label}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
               <div className="controls-row" aria-label="What-if shock simulator">
@@ -480,40 +741,60 @@ export function App() {
               </div>
 
               <div className="toolbar">
-                <div className="pills" role="tablist" aria-label="Filter variants">
-                  {(
-                    [
-                      ['all', `All (${audit.summary.totalSkus})`],
-                      ['loss', `Loss (${audit.summary.lossSkus})`],
-                      ['below_floor', `Below Floor (${audit.summary.belowFloorSkus})`],
-                      ['healthy', `Healthy (${audit.summary.healthySkus})`],
-                    ] as const
-                  ).map(([key, label]) => (
-                    <button
-                      key={key}
-                      type="button"
-                      className={`pill ${statusFilter === key ? 'is-active' : ''}`}
-                      onClick={() => setStatusFilter(key)}
+                <div className="toolbar-left">
+                  <div className="pills" role="tablist" aria-label="Filter variants">
+                    {(
+                      [
+                        ['all', `All (${scopedCounts.all})`],
+                        ['loss', `Loss (${scopedCounts.loss})`],
+                        ['below_floor', `Below Floor (${scopedCounts.below})`],
+                        ['healthy', `Healthy (${scopedCounts.healthy})`],
+                      ] as const
+                    ).map(([key, label]) => (
+                      <button
+                        key={key}
+                        type="button"
+                        className={`pill ${statusFilter === key ? 'is-active' : ''}`}
+                        onClick={() => setStatusFilter(key)}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="toolbar-search">
+                    <input
+                      type="search"
+                      className="toolbar-input"
+                      placeholder="Search SKU, product, vendor, type…"
+                      aria-label="Search SKUs by SKU, product, vendor, or type"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                    />
+                    <select
+                      className="toolbar-select"
+                      aria-label="Filter by vendor"
+                      value={vendorFilter}
+                      onChange={(e) => setVendorFilter(e.target.value)}
                     >
-                      {label}
-                    </button>
-                  ))}
+                      <option value="">All Vendors</option>
+                      {vendors.map((vendor) => (
+                        <option key={vendor} value={vendor}>
+                          {vendor}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 </div>
                 <div className="toolbar-actions">
                   <button
                     type="button"
                     className="btn btn-secondary btn-sm"
-                    onClick={() =>
-                      setSelectedIds(
-                        new Set(
-                          audit.evaluations
-                            .filter((e) => e.recommendedPrice !== null)
-                            .map((e) => e.variant.variantId),
-                        ),
-                      )
-                    }
+                    disabled={visibleActionableIds.length === 0}
+                    onClick={() => setSelectedIds(new Set(visibleActionableIds))}
                   >
-                    Select All Violators
+                    {searchQuery || vendorFilter || statusFilter !== 'all'
+                      ? `Select Filtered Violators (${visibleActionableIds.length})`
+                      : `Select All Violators (${visibleActionableIds.length})`}
                   </button>
                   <button
                     type="button"
@@ -544,13 +825,23 @@ export function App() {
                   </thead>
                   <tbody>
                     {filteredEvaluations.map((ev) => {
-                      const canApply = ev.recommendedPrice !== null;
+                      const metrics = computeEffectiveMetrics(ev);
+                      const canApply = metrics.effectivePrice !== null;
                       const marginClass =
                         ev.status === 'loss'
                           ? 'val-loss'
                           : ev.status === 'below_floor'
                             ? 'val-warn'
                             : 'val-good';
+                      const draftValue =
+                        priceDrafts[ev.variant.variantId] ??
+                        (metrics.effectivePrice !== null ? metrics.effectivePrice.toFixed(2) : '');
+                      const deltaText =
+                        metrics.effectiveDelta === null
+                          ? '—'
+                          : metrics.effectiveDelta >= 0
+                            ? `+${fmtMoney(metrics.effectiveDelta)}`
+                            : `-${fmtMoney(Math.abs(metrics.effectiveDelta))}`;
                       return (
                         <tr key={ev.variant.variantId}>
                           <td>
@@ -580,12 +871,51 @@ export function App() {
                           <td className="num mono">{fmtMoney(ev.variant.price)}</td>
                           <td className="num mono">{fmtMoney(ev.landedCost)}</td>
                           <td className={`num mono ${marginClass}`}>{ev.netMarginPct.toFixed(1)}%</td>
-                          <td className="num mono">
-                            {ev.recommendedPrice !== null ? fmtMoney(ev.recommendedPrice) : 'Keep'}
+                          <td className="num">
+                            {canApply ? (
+                              <div className="safe-price-cell">
+                                <div className="safe-price-input-row">
+                                  <span className="safe-price-prefix mono">$</span>
+                                  <input
+                                    type="number"
+                                    step="0.01"
+                                    min="0.01"
+                                    className={`safe-price-input mono ${metrics.belowFloor ? 'is-warn' : ''}`}
+                                    aria-label={`Safe price for ${ev.variant.sku}`}
+                                    value={draftValue}
+                                    onChange={(e) =>
+                                      handleOverrideChange(ev.variant.variantId, e.target.value)
+                                    }
+                                    onBlur={() =>
+                                      handleOverrideBlur(ev.variant.variantId, ev.recommendedPrice)
+                                    }
+                                  />
+                                  {metrics.hasOverride && (
+                                    <button
+                                      type="button"
+                                      className="safe-price-reset"
+                                      title="Reset to auto-calculated safe price"
+                                      aria-label={`Reset safe price for ${ev.variant.sku}`}
+                                      onClick={() => resetOverride(ev.variant.variantId)}
+                                    >
+                                      <RotateCcw size={12} />
+                                    </button>
+                                  )}
+                                </div>
+                                <div className="safe-price-meta mono">
+                                  <span className={metrics.belowFloor ? 'val-warn' : 'val-good'}>
+                                    New {metrics.effectiveMarginPct.toFixed(1)}%
+                                  </span>
+                                  {metrics.belowFloor && (
+                                    <span className="inline-floor-warn">Below {ev.targetFloorPct}%</span>
+                                  )}
+                                </div>
+                              </div>
+                            ) : (
+                              <span className="mono">Keep</span>
+                            )}
                           </td>
-                          <td className="num mono">
-                            {ev.priceDelta !== null ? `+${fmtMoney(ev.priceDelta)}` : '—'}
-                          </td>
+                          <td className="num mono">{deltaText}</td>
                           <td>
                             <span className={`status-pill status-${ev.status}`}>
                               {statusText(ev.status)}
@@ -597,7 +927,7 @@ export function App() {
                     {filteredEvaluations.length === 0 && (
                       <tr>
                         <td colSpan={9} className="empty-state">
-                          No SKUs match the current status filter.
+                          No SKUs match the current search and filter criteria.
                         </td>
                       </tr>
                     )}
@@ -642,6 +972,19 @@ export function App() {
                 setBusy(false);
               }
             }}
+          />
+        )}
+
+        {audit && tab === 'markets' && (
+          <MarketsPanel
+            evaluations={audit.evaluations}
+            rules={audit.rules}
+            fx={audit.fx}
+            limits={audit.limits}
+            mode={audit.mode}
+            busy={busy}
+            onSwitchToMultiMarket={() => handleSubscribe('multimarket')}
+            onOpenBilling={() => setTab('billing')}
           />
         )}
 
@@ -789,12 +1132,12 @@ export function App() {
                           <li>
                             {p.allowAutoReprice
                               ? 'Scheduled FX & tariff auto-repricing'
-                              : 'Manual approval queue repricing'}
+                              : 'Manual dry-run queue + per-SKU overrides'}
                           </li>
                           <li>
                             {p.allowMultiMarket
-                              ? 'Multi-market & multi-currency floors'
-                              : 'Single primary store market'}
+                              ? 'Multi-market VAT/GST, local FX floors & Price List CSV'
+                              : 'Single primary store market (live Multi-Market preview)'}
                           </li>
                         </ul>
                       </div>
@@ -840,20 +1183,30 @@ export function App() {
                       <th>SKU</th>
                       <th>Product</th>
                       <th className="num">Prior Price</th>
-                      <th className="num">Safe Price</th>
+                      <th className="num">New Price</th>
                       <th className="num">Landed Cost</th>
-                      <th className="num">Target Floor</th>
+                      <th className="num">New Margin %</th>
                     </tr>
                   </thead>
                   <tbody>
                     {selectedProposals.map((p) => (
                       <tr key={p.variantId}>
                         <td className="mono">{p.sku}</td>
-                        <td>{p.productTitle}</td>
+                        <td>
+                          {p.productTitle}
+                          {p.isCustom && <span className="chip" style={{ marginLeft: 6 }}>Custom</span>}
+                        </td>
                         <td className="num mono">{fmtMoney(p.priorPrice)}</td>
                         <td className="num mono val-good">{fmtMoney(p.nextPrice)}</td>
                         <td className="num mono">{fmtMoney(p.landedCost)}</td>
-                        <td className="num mono">{p.nextMarginPct.toFixed(1)}%</td>
+                        <td className={`num mono ${p.belowFloor ? 'val-warn' : 'val-good'}`}>
+                          {p.nextMarginPct.toFixed(1)}%
+                          {p.belowFloor && (
+                            <span className="inline-floor-warn" style={{ marginLeft: 6 }}>
+                              &lt;{p.targetFloorPct}%
+                            </span>
+                          )}
+                        </td>
                       </tr>
                     ))}
                   </tbody>

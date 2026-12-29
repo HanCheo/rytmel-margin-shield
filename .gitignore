@@ -1,0 +1,13 @@
+node_modules/
+server/dist/
+web/dist/
+pages-dist/
+.env
+.env.local
+*.log
+.DS_Store
+infra/terraform/.terraform/
+infra/terraform/terraform.tfstate
+infra/terraform/terraform.tfstate.*
+infra/terraform/terraform.tfvars
+infra/terraform/*.tfplan

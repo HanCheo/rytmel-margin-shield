@@ -165,9 +165,14 @@ class MemoryStore implements Store {
 
   async upsertRule(rule: CostRule): Promise<void> {
     const list = await this.listRules(rule.shop);
-    const next = list.filter((r) => r.id !== rule.id);
-    next.unshift(rule);
-    this.rules.set(rule.shop, next);
+    const idx = list.findIndex((r) => r.id === rule.id);
+    if (idx >= 0) {
+      const next = list.slice();
+      next[idx] = rule;
+      this.rules.set(rule.shop, next);
+      return;
+    }
+    this.rules.set(rule.shop, [rule, ...list]);
   }
 
   async deleteRule(shop: string, ruleId: string): Promise<void> {

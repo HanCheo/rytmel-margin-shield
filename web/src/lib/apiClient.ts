@@ -1,0 +1,378 @@
+import type {
+  AuditResponse,
+  BillingInterval,
+  BillingTier,
+  CatalogVariant,
+  CostRule,
+  FxRates,
+  PlanKey,
+  PlanLimits,
+  RepriceJob,
+  RepriceProposalItem,
+  ShockParams,
+  SupplierDiffItem,
+  SupplierDiffResponse,
+} from '../types';
+import {
+  createDemoCatalog,
+  createDemoRules,
+  createInitialDemoJobs,
+  DEMO_SHOP,
+  FALLBACK_FX,
+  PLAN_LIMITS,
+} from './demoData';
+import { evaluateVariantMargin, parseSupplierCsv, roundMoney } from './landedCost';
+
+export const IS_STATIC_DEMO = import.meta.env.VITE_DEMO_ONLY === 'true';
+const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
+
+// Local interactive state when running in static /demo/ mode
+let demoCatalog: CatalogVariant[] = createDemoCatalog();
+let demoRules: CostRule[] = createDemoRules();
+let demoJobs: RepriceJob[] = createInitialDemoJobs();
+let demoPlan: PlanKey = 'automation';
+let demoFxCache: FxRates | null = null;
+
+async function fetchLiveFxForDemo(): Promise<FxRates> {
+  if (demoFxCache) return demoFxCache;
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3500);
+    const res = await fetch('https://api.frankfurter.dev/v1/latest?base=USD', {
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = (await res.json()) as {
+      base: string;
+      date: string;
+      rates: Record<string, number>;
+    };
+    demoFxCache = {
+      base: data.base || 'USD',
+      date: data.date || FALLBACK_FX.date,
+      rates: { USD: 1, ...(data.rates || {}) },
+      source: 'frankfurter',
+      fetchedAt: new Date().toISOString(),
+    };
+    return demoFxCache;
+  } catch {
+    demoFxCache = { ...FALLBACK_FX, fetchedAt: new Date().toISOString() };
+    return demoFxCache;
+  }
+}
+
+async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
+  const headers = new Headers(init?.headers || {});
+  if (!headers.has('Content-Type') && init?.body) {
+    headers.set('Content-Type', 'application/json');
+  }
+  if (typeof window !== 'undefined' && window.shopify?.idToken) {
+    try {
+      const token = await window.shopify.idToken();
+      if (token) headers.set('Authorization', `Bearer ${token}`);
+    } catch {
+      // Allow fallback when opened outside embedded Shopify iframe
+    }
+  }
+  const res = await fetch(`${API_BASE}${path}`, { ...init, headers });
+  const text = await res.text();
+  const payload = text ? (JSON.parse(text) as Record<string, unknown>) : {};
+  if (!res.ok) {
+    throw new Error(String(payload.error || `Request failed (${res.status})`));
+  }
+  return payload as T;
+}
+
+export async function fetchAudit(shock: ShockParams): Promise<AuditResponse> {
+  if (!IS_STATIC_DEMO) {
+    const qs = new URLSearchParams({
+      costChangePct: String(shock.costChangePct),
+      extraDutyPct: String(shock.extraDutyPct),
+      fxShockPct: String(shock.fxShockPct),
+      extraFreightFixed: String(shock.extraFreightFixed),
+    });
+    return requestJson<AuditResponse>(`/api/catalog/audit?${qs.toString()}`);
+  }
+
+  const fx = await fetchLiveFxForDemo();
+  const evaluations = demoCatalog.map((v) => evaluateVariantMargin(v, demoRules, fx, shock));
+  let lossSkus = 0;
+  let belowFloorSkus = 0;
+  let healthySkus = 0;
+  let monthlyBleed = 0;
+  let protectedMonthlyProfit = 0;
+  let marginSum = 0;
+
+  for (const e of evaluations) {
+    if (e.status === 'loss') lossSkus++;
+    else if (e.status === 'below_floor') belowFloorSkus++;
+    else healthySkus++;
+    monthlyBleed += e.monthlyBleed;
+    protectedMonthlyProfit += e.projectedMonthlyProfitGain;
+    marginSum += e.netMarginPct;
+  }
+
+  return {
+    shop: DEMO_SHOP,
+    mode: 'demo',
+    plan: demoPlan,
+    limits: PLAN_LIMITS[demoPlan],
+    fx,
+    rules: demoRules.slice(),
+    evaluations,
+    summary: {
+      totalSkus: evaluations.length,
+      lossSkus,
+      belowFloorSkus,
+      healthySkus,
+      monthlyBleed: roundMoney(monthlyBleed),
+      protectedMonthlyProfit: roundMoney(protectedMonthlyProfit),
+      avgMarginPct: evaluations.length > 0 ? roundMoney(marginSum / evaluations.length) : 0,
+    },
+  };
+}
+
+export async function saveRule(
+  rule: Omit<CostRule, 'id' | 'shop' | 'updatedAt'> & { id?: string },
+): Promise<CostRule[]> {
+  if (!IS_STATIC_DEMO) {
+    const res = await requestJson<{ rules: CostRule[] }>('/api/rules', {
+      method: 'POST',
+      body: JSON.stringify(rule),
+    });
+    return res.rules;
+  }
+
+  const now = new Date().toISOString();
+  const id = rule.id || `rule-${Date.now()}`;
+  const next: CostRule = {
+    ...rule,
+    id,
+    shop: DEMO_SHOP,
+    updatedAt: now,
+  };
+  const existingIdx = demoRules.findIndex((r) => r.id === id);
+  if (existingIdx >= 0) {
+    demoRules[existingIdx] = next;
+  } else {
+    const limit = PLAN_LIMITS[demoPlan].maxRules;
+    if (demoRules.length >= limit) {
+      throw new Error(`Rule limit (${limit}) reached on the ${PLAN_LIMITS[demoPlan].name} plan.`);
+    }
+    demoRules = [next, ...demoRules];
+  }
+  return demoRules.slice();
+}
+
+export async function deleteRule(ruleId: string): Promise<CostRule[]> {
+  if (!IS_STATIC_DEMO) {
+    const res = await requestJson<{ rules: CostRule[] }>(`/api/rules/${encodeURIComponent(ruleId)}`, {
+      method: 'DELETE',
+    });
+    return res.rules;
+  }
+  demoRules = demoRules.filter((r) => r.id !== ruleId);
+  return demoRules.slice();
+}
+
+export async function previewSupplierCsv(csvText: string): Promise<SupplierDiffResponse> {
+  if (!IS_STATIC_DEMO) {
+    return requestJson<SupplierDiffResponse>('/api/supplier-csv/preview', {
+      method: 'POST',
+      body: JSON.stringify({ csvText }),
+    });
+  }
+
+  const fx = await fetchLiveFxForDemo();
+  const parsed = parseSupplierCsv(csvText);
+  const bySku = new Map(demoCatalog.map((v) => [v.sku.toLowerCase(), v]));
+  const items: SupplierDiffItem[] = [];
+  let matchedCount = 0;
+  let unmatchedCount = 0;
+
+  for (const row of parsed.rows) {
+    const variant = bySku.get(row.sku.toLowerCase());
+    if (!variant) {
+      unmatchedCount++;
+      items.push({
+        sku: row.sku,
+        matched: false,
+        variantId: null,
+        productId: null,
+        inventoryItemId: null,
+        productTitle: 'Unmatched SKU',
+        currentPrice: null,
+        priorUnitCost: null,
+        nextUnitCost: row.nextUnitCost,
+        priorLandedCost: null,
+        nextLandedCost: null,
+        priorMarginPct: null,
+        nextMarginPct: null,
+        recommendedPrice: null,
+        status: 'unmatched',
+      });
+      continue;
+    }
+
+    matchedCount++;
+    const before = evaluateVariantMargin(variant, demoRules, fx);
+    const after = evaluateVariantMargin({ ...variant, unitCost: row.nextUnitCost }, demoRules, fx);
+    items.push({
+      sku: variant.sku,
+      matched: true,
+      variantId: variant.variantId,
+      productId: variant.productId,
+      inventoryItemId: variant.inventoryItemId,
+      productTitle: variant.productTitle,
+      currentPrice: variant.price,
+      priorUnitCost: variant.unitCost,
+      nextUnitCost: row.nextUnitCost,
+      priorLandedCost: before.landedCost,
+      nextLandedCost: after.landedCost,
+      priorMarginPct: before.netMarginPct,
+      nextMarginPct: after.netMarginPct,
+      recommendedPrice: after.recommendedPrice,
+      status: after.status,
+    });
+  }
+
+  return { items, matchedCount, unmatchedCount, errors: parsed.errors };
+}
+
+export async function applyReprice(params: {
+  label: string;
+  source: 'manual' | 'supplier_csv';
+  updateUnitCost: boolean;
+  proposals: RepriceProposalItem[];
+}): Promise<RepriceJob> {
+  if (!IS_STATIC_DEMO) {
+    const res = await requestJson<{ job: RepriceJob }>('/api/reprice/apply', {
+      method: 'POST',
+      body: JSON.stringify(params),
+    });
+    return res.job;
+  }
+
+  const limit = PLAN_LIMITS[demoPlan].maxVariantsPerJob;
+  if (params.proposals.length > limit) {
+    throw new Error(`Job exceeds ${limit} variants limit for ${PLAN_LIMITS[demoPlan].name}.`);
+  }
+
+  const byVariant = new Map(demoCatalog.map((v) => [v.variantId, v]));
+  const snapshots = params.proposals.map((p) => {
+    const v = byVariant.get(p.variantId);
+    const priorPrice = v ? v.price : p.priorPrice;
+    const priorCompareAtPrice = v ? v.compareAtPrice : p.priorCompareAtPrice;
+    const priorUnitCost = v ? v.unitCost : p.priorUnitCost;
+
+    if (v) {
+      v.price = p.nextPrice;
+      v.compareAtPrice = p.nextCompareAtPrice;
+      if (params.updateUnitCost) {
+        v.unitCost = p.nextUnitCost;
+      }
+    }
+
+    return {
+      productId: p.productId,
+      variantId: p.variantId,
+      inventoryItemId: p.inventoryItemId,
+      sku: p.sku,
+      productTitle: p.productTitle,
+      priorPrice,
+      nextPrice: p.nextPrice,
+      priorCompareAtPrice,
+      nextCompareAtPrice: p.nextCompareAtPrice,
+      priorUnitCost,
+      nextUnitCost: params.updateUnitCost ? p.nextUnitCost : priorUnitCost,
+    };
+  });
+
+  const now = new Date();
+  const expires = new Date(now.getTime() + PLAN_LIMITS[demoPlan].snapshotRetentionDays * 86400_000);
+  const job: RepriceJob = {
+    id: `job-${Date.now()}`,
+    shop: DEMO_SHOP,
+    label: params.label,
+    status: 'applied',
+    source: params.source,
+    createdAt: now.toISOString(),
+    revertedAt: null,
+    expiresAt: expires.toISOString(),
+    snapshots,
+  };
+  demoJobs = [job, ...demoJobs];
+  return job;
+}
+
+export async function fetchJobs(): Promise<RepriceJob[]> {
+  if (!IS_STATIC_DEMO) {
+    const res = await requestJson<{ jobs: RepriceJob[] }>('/api/jobs');
+    return res.jobs;
+  }
+  return demoJobs.slice();
+}
+
+export async function revertJob(jobId: string): Promise<RepriceJob> {
+  if (!IS_STATIC_DEMO) {
+    const res = await requestJson<{ job: RepriceJob }>(
+      `/api/jobs/${encodeURIComponent(jobId)}/revert`,
+      { method: 'POST' },
+    );
+    return res.job;
+  }
+
+  const job = demoJobs.find((j) => j.id === jobId);
+  if (!job) throw new Error('Job snapshot not found.');
+  if (job.status === 'reverted') return job;
+
+  const byVariant = new Map(demoCatalog.map((v) => [v.variantId, v]));
+  for (const snap of job.snapshots) {
+    const v = byVariant.get(snap.variantId);
+    if (v) {
+      v.price = snap.priorPrice;
+      v.compareAtPrice = snap.priorCompareAtPrice;
+      v.unitCost = snap.priorUnitCost;
+    }
+  }
+  job.status = 'reverted';
+  job.revertedAt = new Date().toISOString();
+  return { ...job };
+}
+
+export async function fetchPlans(): Promise<PlanLimits[]> {
+  if (!IS_STATIC_DEMO) {
+    const res = await requestJson<{ plans: PlanLimits[] }>('/api/billing/plans');
+    return res.plans;
+  }
+  return Object.values(PLAN_LIMITS);
+}
+
+export async function subscribePlan(
+  tier: BillingTier,
+  interval: BillingInterval,
+): Promise<{ confirmationUrl: string | null; plan?: PlanKey; message?: string }> {
+  if (!IS_STATIC_DEMO) {
+    return requestJson<{ confirmationUrl: string | null; plan?: PlanKey; message?: string }>(
+      '/api/billing/subscribe',
+      {
+        method: 'POST',
+        body: JSON.stringify({ tier, interval }),
+      },
+    );
+  }
+  demoPlan = tier;
+  return {
+    confirmationUrl: null,
+    plan: tier,
+    message: `Demo sandbox switched to ${PLAN_LIMITS[tier].name} (${interval === 'ANNUAL' ? 'Annual' : 'Monthly'}).`,
+  };
+}
+
+export function resetDemoState(): void {
+  demoCatalog = createDemoCatalog();
+  demoRules = createDemoRules();
+  demoJobs = createInitialDemoJobs();
+  demoPlan = 'automation';
+}

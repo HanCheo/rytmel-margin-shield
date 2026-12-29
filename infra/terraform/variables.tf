@@ -1,0 +1,68 @@
+variable "project_id" {
+  type        = string
+  description = "Personal GCP project ID"
+}
+
+variable "personal_gcp_account" {
+  type        = string
+  description = "Expected personal Google account email (fail-closed credential guard)"
+}
+
+variable "region" {
+  type        = string
+  default     = "us-east4"
+  description = "GCP region (us-east4 is Cloud Run Tier 1 free-tier eligible)"
+}
+
+variable "service_name" {
+  type        = string
+  default     = "rytmel-margin-shield"
+  description = "Cloud Run service, Firestore runtime SA, and Artifact Registry repository name"
+}
+
+variable "container_image" {
+  type        = string
+  default     = ""
+  description = "Optional Artifact Registry image override"
+}
+
+variable "shopify_api_key" {
+  type        = string
+  description = "Shopify Partner App Client ID"
+}
+
+variable "shopify_api_secret" {
+  type        = string
+  sensitive   = true
+  description = "Shopify Partner App Client Secret"
+}
+
+variable "cron_secret" {
+  type        = string
+  sensitive   = true
+  description = "Shared secret sent by Cloud Scheduler in X-Cron-Secret"
+}
+
+variable "max_instances" {
+  type        = number
+  default     = 3
+  description = "Maximum Cloud Run container instances"
+}
+
+variable "shopify_scopes" {
+  type        = string
+  default     = "read_products,write_products,read_inventory,write_inventory,read_markets"
+  description = "Comma-separated Shopify OAuth scopes"
+}
+
+variable "shopify_billing_test" {
+  type        = bool
+  default     = true
+  description = "Enable Shopify Billing test mode (set false only for live production charges)"
+}
+
+variable "scheduler_cron" {
+  type        = string
+  default     = "*/5 * * * *"
+  description = "Cloud Scheduler cron (supports 1-minute \"* * * * *\" or 5-minute \"*/5 * * * *\")"
+}

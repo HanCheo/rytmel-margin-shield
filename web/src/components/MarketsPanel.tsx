@@ -1,4 +1,4 @@
-import { Download, Globe, Lock, Sparkles } from 'lucide-react';
+import { Download, Globe, Lock } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { applyRounding, roundMoney } from '../lib/landedCost';
 import type { CostRule, FxRates, MarginEvaluation, PlanLimits, RoundingMode } from '../types';
@@ -411,7 +411,7 @@ export function MarketsPanel({
                 disabled={busy}
                 onClick={() => void onSwitchToMultiMarket()}
               >
-                <Sparkles size={13} />
+                <Globe size={13} />
                 Switch Sandbox to Multi-Market
               </button>
             )}

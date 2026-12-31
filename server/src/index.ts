@@ -165,7 +165,7 @@ function errorStatus(err: unknown): number {
 app.get('/api/health', (_req, res) => {
   res.json({
     ok: true,
-    service: 'rytmel-margin-shield',
+    service: 'inkbevel-margin-shield',
     storage: store.backend,
     time: new Date().toISOString(),
   });
@@ -177,27 +177,28 @@ app.get('/privacy', (_req, res) => {
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Rytmel Margin Shield — Privacy Policy</title>
+  <title>Inkbevel Margin Shield — Privacy Policy</title>
   <style>
-    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; margin: 0; background: #f8f9fc; color: #0f172a; line-height: 1.65; }
-    main { max-width: 720px; margin: 40px auto; padding: 32px; background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; margin: 0; background: #faf8f4; color: #102019; line-height: 1.65; }
+    main { max-width: 720px; margin: 40px auto; padding: 32px; background: #ffffff; border: 1px solid #e3ddd0; border-radius: 12px; }
     h1 { margin: 0 0 8px; font-size: 24px; }
     h2 { margin: 24px 0 8px; font-size: 16px; }
-    p, li { font-size: 14px; color: #334155; }
+    p, li { font-size: 14px; color: #44554d; }
+    a { color: #114232; }
   </style>
 </head>
 <body>
   <main>
-    <h1>Rytmel Margin Shield — Privacy Policy</h1>
-    <p>Effective date: 2026-01-01 · Support: <a href="mailto:05.hanch.it@gmail.com">05.hanch.it@gmail.com</a></p>
-    <p>Rytmel Margin Shield calculates landed costs, tariff/FX margin risk, and safe repricing updates for Shopify merchants.</p>
+    <h1>Inkbevel Margin Shield — Privacy Policy</h1>
+    <p>Effective date: 2026-01-01 · <a href="https://inkbevel.com">inkbevel.com</a> · Support: <a href="mailto:support@inkbevel.com">support@inkbevel.com</a></p>
+    <p>Inkbevel Margin Shield calculates landed costs, tariff/FX margin risk, and safe repricing updates for Shopify merchants.</p>
     <h2>Data Stored</h2>
     <ul>
       <li>Shopify shop domain (<code>*.myshopify.com</code>) and expiring offline OAuth tokens.</li>
       <li>Merchant-configured landed-cost rules and pre-change rollback snapshots.</li>
     </ul>
     <h2>Customer Personal Data</h2>
-    <p>Rytmel Margin Shield does <strong>not</strong> collect, read, or store Shopify customer personal data. The standalone Free CSV Margin Risk Audit runs 100% client-side in the merchant browser with zero file upload.</p>
+    <p>Inkbevel Margin Shield does <strong>not</strong> collect, read, or store Shopify customer personal data. The standalone Free CSV Margin Risk Audit runs 100% client-side in the merchant browser with zero file upload.</p>
     <h2>Retention &amp; Deletion</h2>
     <p>Rollback snapshots expire automatically per plan retention window (7–90 days). All shop data is deleted on <code>app/uninstalled</code> and <code>shop/redact</code> webhooks.</p>
   </main>
@@ -298,11 +299,11 @@ registerWebhook('/api/webhooks/shop-redact', async (shop) => {
 });
 
 registerWebhook('/api/webhooks/customers-data-request', async () => {
-  // No customer PII is stored by Rytmel Margin Shield.
+  // No customer PII is stored by Inkbevel Margin Shield.
 });
 
 registerWebhook('/api/webhooks/customers-redact', async () => {
-  // No customer PII is stored by Rytmel Margin Shield.
+  // No customer PII is stored by Inkbevel Margin Shield.
 });
 
 registerWebhook('/api/webhooks/products-create', async (shop) => {
@@ -574,5 +575,5 @@ if (fs.existsSync(webDistDir)) {
 }
 
 app.listen(PORT, () => {
-  console.log(`Rytmel Margin Shield server listening on :${PORT} (storage=${store.backend})`);
+  console.log(`Inkbevel Margin Shield server listening on :${PORT} (storage=${store.backend})`);
 });

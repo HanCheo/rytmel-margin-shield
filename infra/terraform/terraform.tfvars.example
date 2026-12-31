@@ -1,7 +1,7 @@
 project_id           = "your-personal-gcp-project"
 personal_gcp_account = "you@gmail.com"
 region               = "us-east4"
-service_name         = "rytmel-margin-shield"
+service_name         = "inkbevel-margin-shield"
 shopify_api_key      = "your-shopify-client-id"
 shopify_api_secret   = "your-shopify-client-secret"
 cron_secret          = "replace-with-32-byte-random-hex"

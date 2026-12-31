@@ -35,7 +35,7 @@
     supplier_freight: { costPct: 12, dutyPct: 0, fxPct: 0, freightVal: 4, freightMode: 'fixed' }
   };
 
-  const LANG_STORAGE_KEY = 'rytmel_site_lang';
+  const LANG_STORAGE_KEY = 'inkbevel_site_lang';
 
   const I18N = {
     en: {
@@ -105,7 +105,7 @@
       th_delta: 'Delta',
       th_status: 'Status',
       arch_title: 'Built for High-Volume Shopify Operators',
-      arch_sub: 'Go beyond one-off spreadsheets. Connect Rytmel Margin Shield inside Shopify Admin for continuous FX, duty, and supplier cost governance.',
+      arch_sub: 'Go beyond one-off spreadsheets. Connect Inkbevel Margin Shield inside Shopify Admin for continuous FX, duty, and supplier cost governance.',
       arch_cta: 'Inspect Embedded App Sandbox',
       ledger_1_h: 'Scoped Landed-Cost & FX Rules',
       ledger_1_p: 'Assign duty rates, inbound freight, payment fees, and target margin floors by Vendor, Product Type, Tag, or Global catalog. Live EUR/GBP/CNY/JPY rates sync from Frankfurter with instant manual FX overrides.',
@@ -222,7 +222,7 @@
       th_delta: '조정폭',
       th_status: '상태',
       arch_title: '대규모 Shopify 운영팀을 위한 설계',
-      arch_sub: '일회성 스프레드시트를 넘어, Shopify Admin 안에서 환율·관세·공급가 변동을 상시 통제하세요.',
+      arch_sub: '일회성 스프레드시트를 넘어, Shopify Admin 안의 Inkbevel Margin Shield로 환율·관세·공급가 변동을 상시 통제하세요.',
       arch_cta: '임베디드 앱 샌드박스 보기',
       ledger_1_h: '범위별 랜디드 원가 & 환율 규칙',
       ledger_1_p: '공급사, 상품 유형, 태그, 전체 카탈로그 단위로 관세율, 운임, 결제 수수료, 마진 하한을 지정합니다. Frankfurter 실시간 환율과 수동 환율 오버라이드를 함께 지원합니다.',
@@ -568,7 +568,7 @@
     const tbody = $('audit-tbody');
     if (filtered.length === 0) {
       tbody.innerHTML =
-        '<tr><td colspan="8" style="text-align:center;color:#64748b;padding:24px;">' +
+        '<tr><td colspan="8" style="text-align:center;color:var(--ink-subtle);padding:24px;">' +
         escapeHtml(t('empty_filter')) +
         '</td></tr>';
       return;
@@ -951,7 +951,7 @@
       statusLabel(r.status),
       r.monthlyBleed.toFixed(2)
     ]);
-    downloadCsv('rytmel-margin-risk-report.csv', headers, rows);
+    downloadCsv('inkbevel-margin-risk-report.csv', headers, rows);
   });
 
   applyLanguage(activeLang);

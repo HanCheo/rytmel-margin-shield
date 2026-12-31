@@ -1,5 +1,5 @@
 output "cloud_run_url" {
-  description = "Public HTTPS origin of Rytmel Margin Shield"
+  description = "Public HTTPS origin of Inkbevel Margin Shield"
   value       = google_cloud_run_v2_service.app.uri
 }
 

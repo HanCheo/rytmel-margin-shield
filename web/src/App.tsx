@@ -501,7 +501,7 @@ export function App() {
           <div className="brand-lockup">
             <img src="./favicon.svg" alt="" width={30} height={30} />
             <div>
-              <h1 className="brand-title">Rytmel Margin Shield</h1>
+              <h1 className="brand-title">Inkbevel Margin Shield</h1>
               <div className="brand-shop">{audit?.shop || 'Connecting shop...'}</div>
             </div>
           </div>
@@ -1085,7 +1085,10 @@ export function App() {
                 <h2>Plans &amp; Shopify Billing</h2>
                 <p className="panel-sub">
                   14-day free trial on all paid plans. Support:{' '}
-                  <a href="mailto:05.hanch.it@gmail.com">05.hanch.it@gmail.com</a>
+                  <a href="mailto:support@inkbevel.com">support@inkbevel.com</a> ·{' '}
+                  <a href="https://inkbevel.com" target="_blank" rel="noopener noreferrer">
+                    inkbevel.com
+                  </a>
                 </p>
               </div>
               <div className="pills">

@@ -1,4 +1,4 @@
-# Rytmel Margin Shield
+# Inkbevel Margin Shield
 
 Landed cost, tariff, and FX margin protection with safe auto-repricing for Shopify merchants, paired with a 100% client-side Free CSV Margin Risk Audit tool.
 
@@ -7,7 +7,7 @@ Landed cost, tariff, and FX margin protection with safe auto-repricing for Shopi
 - `site/` — Static marketing site + client-side **CSV Margin Risk Audit Tool** (deployed to GitHub Pages `/` at `$0/mo`, zero file upload).
 - `web/` — React + TypeScript + Vite Shopify embedded app & standalone interactive sandbox (deployed to GitHub Pages `/demo/` when built with `VITE_DEMO_ONLY=true`).
 - `server/` — Express + TypeScript backend for Shopify Admin API `2026-01`, Frankfurter FX rates, snapshot-first partial-safe repricing, 1-click rollback, and Memory/Firestore persistence.
-- `infra/terraform/` — Personal GCP Cloud Run + Firestore + Artifact Registry + Cloud Scheduler skeleton (`rytmel-margin-shield`).
+- `infra/terraform/` — Personal GCP Cloud Run + Firestore + Artifact Registry + Cloud Scheduler skeleton (`inkbevel-margin-shield`).
 
 ## Local Development
 
@@ -28,4 +28,4 @@ cd web && npm install && npm run dev
 
 ## Support
 
-Questions or support: `05.hanch.it@gmail.com`
+Questions or support: `support@inkbevel.com` · [inkbevel.com](https://inkbevel.com)

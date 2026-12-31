@@ -16,7 +16,7 @@ variable "region" {
 
 variable "service_name" {
   type        = string
-  default     = "rytmel-margin-shield"
+  default     = "inkbevel-margin-shield"
   description = "Cloud Run service, Firestore runtime SA, and Artifact Registry repository name"
 }
 

@@ -1,22 +1,25 @@
 :root {
-  --bg: #f8fafc;
+  --bg: #faf8f4;
   --surface: #ffffff;
-  --surface-alt: #f1f5f9;
-  --ink: #0f172a;
-  --ink-muted: #475569;
-  --ink-subtle: #64748b;
-  --border: #e2e8f0;
-  --border-strong: #cbd5e1;
+  --surface-alt: #f3efe6;
+  --surface-subtle: #f8f5ee;
+  --ink: #102019;
+  --ink-muted: #44554d;
+  --ink-subtle: #586960;
+  --border: #e3ddd0;
+  --border-strong: #c9c0ae;
 
-  --brand: #5046e5;
-  --brand-hover: #4338ca;
-  --brand-deep: #2e1065;
-  --brand-tint: #eef2ff;
+  --brand: #114232;
+  --brand-hover: #0b2e23;
+  --brand-deep: #114232;
+  --brand-tint: #e8f1ec;
+  --brand-border: #b8cfc3;
+  --accent: #fb923c;
 
   --emerald: #047857;
-  --emerald-bg: #ecfdf5;
-  --amber: #b45309;
-  --amber-bg: #fffbeb;
+  --emerald-bg: #e7f6ef;
+  --amber: #9a3412;
+  --amber-bg: #fff4eb;
   --crimson: #b91c1c;
   --crimson-bg: #fef2f2;
 
@@ -59,7 +62,7 @@ p {
 }
 
 ::selection {
-  background: rgba(80, 70, 229, 0.16);
+  background: var(--brand-tint);
   color: var(--brand-deep);
 }
 
@@ -95,7 +98,7 @@ a:hover {
   position: sticky;
   top: 0;
   z-index: 40;
-  background: rgba(255, 255, 255, 0.96);
+  background: var(--surface);
   border-bottom: 1px solid var(--border);
 }
 
@@ -159,17 +162,17 @@ a:hover {
 }
 
 .lang-btn {
-  border: 0;
+  border: 1px solid transparent;
   background: transparent;
   color: var(--ink-muted);
   font-family: var(--font-sans);
   font-size: 12.5px;
   font-weight: 600;
-  padding: 5px 9px;
+  padding: 4px 8px;
   border-radius: 6px;
   cursor: pointer;
   line-height: 1.2;
-  transition: background-color 140ms ease, color 140ms ease;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
 }
 
 .lang-btn:hover {
@@ -179,7 +182,7 @@ a:hover {
 .lang-btn.is-active {
   background: var(--surface);
   color: var(--ink);
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+  border-color: var(--border-strong);
 }
 
 /* Buttons */
@@ -239,7 +242,7 @@ a:hover {
 
 /* Hero */
 .hero {
-  background: linear-gradient(180deg, #ffffff 0%, var(--bg) 100%);
+  background: var(--surface);
   border-bottom: 1px solid var(--border);
   padding: 48px 0 40px;
 }
@@ -287,7 +290,8 @@ a:hover {
 
 .hero-formula {
   background: var(--brand-deep);
-  color: #f8fafc;
+  color: var(--bg);
+  border: 1px solid var(--brand-hover);
   border-radius: var(--radius-md);
   padding: 20px 22px;
 }
@@ -299,22 +303,22 @@ a:hover {
   gap: 12px;
   margin-bottom: 14px;
   padding-bottom: 12px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+  border-bottom: 1px solid #265947;
 }
 
 .formula-title {
   font-size: 13px;
   font-weight: 600;
-  color: #e0e7ff;
+  color: var(--bg);
 }
 
 .formula-badge {
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 700;
   padding: 2px 9px;
   border-radius: 999px;
-  background: rgba(16, 185, 129, 0.22);
-  color: #6ee7b7;
+  background: var(--accent);
+  color: var(--ink);
 }
 
 .formula-list {
@@ -331,13 +335,13 @@ a:hover {
 
 .formula-list dt {
   font-size: 12px;
-  color: #c7d2fe;
+  color: #c8dcd2;
 }
 
 .formula-list dd {
   margin: 0;
   font-size: 13px;
-  color: #ffffff;
+  color: var(--bg);
 }
 
 /* Sections */
@@ -451,7 +455,7 @@ a:hover {
 .inline-alert-warn {
   background: var(--amber-bg);
   color: var(--amber);
-  border-color: #fde68a;
+  border-color: #fed7aa;
 }
 
 /* Scenario Presets */
@@ -462,7 +466,7 @@ a:hover {
   gap: 10px 12px;
   padding: 12px 20px;
   border-bottom: 1px solid var(--border);
-  background: #fbfcfe;
+  background: var(--surface-subtle);
 }
 
 .preset-label {
@@ -520,7 +524,7 @@ a:hover {
   grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
   padding-top: 12px;
   border-top: 1px solid var(--border);
-  background: #fbfcfe;
+  background: var(--surface-subtle);
 }
 
 .advanced-controls {
@@ -619,7 +623,7 @@ a:hover {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   border-bottom: 1px solid var(--border);
-  background: #fbfcfe;
+  background: var(--surface-subtle);
 }
 
 .summary-cell {
@@ -849,7 +853,7 @@ a:hover {
 }
 
 .audit-table tbody tr:hover {
-  background: #f8fafc;
+  background: var(--surface-subtle);
 }
 
 .audit-table .num {
@@ -952,8 +956,7 @@ a:hover {
 }
 
 .plan-featured {
-  border-color: transparent;
-  box-shadow: 0 12px 32px -8px rgba(80, 70, 229, 0.22), 0 0 0 2px var(--brand);
+  border: 2px solid var(--brand);
 }
 
 .plan-title-row {

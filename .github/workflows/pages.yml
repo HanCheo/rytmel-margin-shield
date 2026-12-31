@@ -1,4 +1,4 @@
-name: Deploy Rytmel Margin Shield to GitHub Pages
+name: Deploy Inkbevel Margin Shield to GitHub Pages
 
 on:
   push:

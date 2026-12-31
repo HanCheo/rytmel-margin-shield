@@ -9,9 +9,9 @@ fi
 : "${GCP_ACCOUNT:?Set GCP_ACCOUNT (personal Google account email)}"
 : "${GCP_PROJECT:?Set GCP_PROJECT (personal GCP project ID)}"
 
-export CLOUDSDK_CONFIG="${CLOUDSDK_CONFIG:-$HOME/.config/gcloud-personal-rytmel}"
+export CLOUDSDK_CONFIG="${CLOUDSDK_CONFIG:-$HOME/.config/gcloud-personal-inkbevel}"
 REGION="${REGION:-us-east4}"
-SERVICE_NAME="${SERVICE_NAME:-rytmel-margin-shield}"
+SERVICE_NAME="${SERVICE_NAME:-inkbevel-margin-shield}"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"

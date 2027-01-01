@@ -4,6 +4,7 @@ import { getFxRates } from './fx.js';
 import {
   computeLandedCost,
   computeNetMarginPct,
+  currencyDecimals,
   DEFAULT_PAYMENT_FEE_FIXED,
   DEFAULT_PAYMENT_FEE_PCT,
   DEFAULT_TARGET_FLOOR_PCT,
@@ -11,6 +12,7 @@ import {
   matchCostRule,
   parseSupplierCsv,
   resolveFxMultiplier,
+  roundCurrency,
   roundMoney,
   solveSafePrice,
   type ShockOverride,
@@ -40,17 +42,22 @@ export async function getCatalogForShop(
   store: Store,
   shop: string,
   sessionToken?: string,
-): Promise<{ variants: CatalogVariant[]; mode: 'live' | 'demo' }> {
+): Promise<{ variants: CatalogVariant[]; mode: 'live' | 'demo'; shopCurrency: string }> {
   if (shop === DEMO_SHOP) {
-    return { variants: store.getDemoCatalog(), mode: 'demo' };
+    return { variants: store.getDemoCatalog(), mode: 'demo', shopCurrency: 'USD' };
   }
   const session = await store.getShop(shop);
   if (!session) {
-    return { variants: store.getDemoCatalog(), mode: 'demo' };
+    return { variants: store.getDemoCatalog(), mode: 'demo', shopCurrency: 'USD' };
   }
   const accessToken = await getValidAccessToken(store, shop, sessionToken);
-  const variants = await fetchShopifyCatalog(shop, accessToken);
-  return { variants, mode: 'live' };
+  const { variants, shopCurrency } = await fetchShopifyCatalog(shop, accessToken);
+  if (shopCurrency && session.currencyCode !== shopCurrency) {
+    await store
+      .upsertShop({ ...session, currencyCode: shopCurrency, updatedAt: new Date().toISOString() })
+      .catch(() => {});
+  }
+  return { variants, mode: 'live', shopCurrency };
 }
 
 export async function evaluateCatalogForShop(
@@ -76,20 +83,20 @@ export async function evaluateCatalogForShop(
     avgMarginPct: number;
   };
 }> {
-  const [{ variants, mode }, rules, fx] = await Promise.all([
+  const [{ variants, mode, shopCurrency }, rules] = await Promise.all([
     getCatalogForShop(store, shop, sessionToken),
     store.listRules(shop),
-    getFxRates('USD'),
   ]);
+  const fx = await getFxRates(shopCurrency);
+  const decimals = currencyDecimals(shopCurrency);
 
   let hydratedVariants = variants;
   if (mode === 'live' && normalizePlan(plan) !== 'free') {
-    await store.recordVariantPrices(
+    const lowestMap = await store.recordVariantPrices(
       shop,
       variants.map((v) => ({ variantId: v.variantId, price: v.price })),
       plan,
     );
-    const lowestMap = await store.getLowestPrices30d(shop);
     hydratedVariants = variants.map((v) => {
       const tracked = lowestMap.get(v.variantId);
       const lowestPrice30d = tracked ? Math.min(tracked.price, v.price) : v.price;
@@ -107,9 +114,13 @@ export async function evaluateCatalogForShop(
   const healthySkus = evaluations.filter((e) => e.status === 'healthy').length;
   const mathImpossibleSkus = evaluations.filter((e) => e.mathImpossible).length;
   const omnibusViolations = evaluations.filter((e) => e.omnibusViolation).length;
-  const monthlyBleed = roundMoney(evaluations.reduce((sum, e) => sum + e.monthlyBleed, 0));
-  const protectedMonthlyProfit = roundMoney(
+  const monthlyBleed = roundCurrency(
+    evaluations.reduce((sum, e) => sum + e.monthlyBleed, 0),
+    decimals,
+  );
+  const protectedMonthlyProfit = roundCurrency(
     evaluations.reduce((sum, e) => sum + e.projectedMonthlyProfitGain, 0),
+    decimals,
   );
   const avgMarginPct =
     evaluations.length > 0
@@ -151,11 +162,12 @@ export async function previewSupplierCsvDiff(
     return { items: [], matchedCount: 0, unmatchedCount: 0, errors };
   }
 
-  const [{ variants }, rules, fx] = await Promise.all([
+  const [{ variants, shopCurrency }, rules] = await Promise.all([
     getCatalogForShop(store, shop, sessionToken),
     store.listRules(shop),
-    getFxRates('USD'),
   ]);
+  const fx = await getFxRates(shopCurrency);
+  const decimals = currencyDecimals(shopCurrency);
 
   const bySku = new Map<string, CatalogVariant>();
   for (const v of variants) {
@@ -176,8 +188,11 @@ export async function previewSupplierCsvDiff(
         variantId: null,
         productId: null,
         inventoryItemId: null,
-        productTitle: 'Unmatched SKU',
-        supplierCurrency: row.currency || 'USD',
+        productTitle: '',
+        variantTitle: '',
+        supplierCurrency: (row.currency || shopCurrency).toUpperCase(),
+        ruleCurrency: null,
+        currencyMismatch: false,
         currentPrice: null,
         compareAtPrice: null,
         priorUnitCost: null,
@@ -186,6 +201,7 @@ export async function previewSupplierCsvDiff(
         nextLandedCost: null,
         priorMarginPct: null,
         nextMarginPct: null,
+        postRepriceMarginPct: null,
         recommendedPrice: null,
         status: 'unmatched',
       });
@@ -202,11 +218,14 @@ export async function previewSupplierCsvDiff(
     const floorPct = rule?.targetMarginFloorPct ?? DEFAULT_TARGET_FLOOR_PCT;
     const rounding = rule?.rounding ?? '.99';
 
-    const ruleCurrency = rule?.supplierCurrency ?? 'USD';
-    const effectiveCurrency = row.currency || ruleCurrency;
-    const priorFx = resolveFxMultiplier(ruleCurrency, fx, rule?.fxRateOverride ?? null);
+    const ruleCurrency = rule?.supplierCurrency ? rule.supplierCurrency.toUpperCase() : null;
+    const baselineCurrency = ruleCurrency ?? shopCurrency;
+    const rowCurrency = row.currency ? row.currency.toUpperCase() : '';
+    const effectiveCurrency = rowCurrency || baselineCurrency;
+    const currencyMismatch = Boolean(rowCurrency && ruleCurrency && rowCurrency !== ruleCurrency);
+    const priorFx = resolveFxMultiplier(baselineCurrency, fx, rule?.fxRateOverride ?? null);
     const nextFxOverride =
-      row.currency && row.currency !== ruleCurrency ? null : (rule?.fxRateOverride ?? null);
+      rowCurrency && rowCurrency !== baselineCurrency ? null : (rule?.fxRateOverride ?? null);
     const nextFx = resolveFxMultiplier(effectiveCurrency, fx, nextFxOverride);
 
     const fxBufferPct = rule?.fxBufferPct ?? 0;
@@ -217,6 +236,7 @@ export async function previewSupplierCsvDiff(
       rule?.freightFixed ?? 0,
       rule?.freightPct ?? 0,
       fxBufferPct,
+      decimals,
     );
     const nextLandedCost = computeLandedCost(
       row.cost,
@@ -225,6 +245,7 @@ export async function previewSupplierCsvDiff(
       freightFixed,
       freightPct,
       fxBufferPct,
+      decimals,
     );
     const priorMarginPct = computeNetMarginPct(
       match.price,
@@ -246,7 +267,14 @@ export async function previewSupplierCsvDiff(
       paymentFeePct,
       paymentFeeFixed,
       rounding,
+      decimals,
     );
+    const recommendedPrice =
+      safePrice !== null && status !== 'healthy' && safePrice > match.price ? safePrice : null;
+    const postRepriceMarginPct =
+      recommendedPrice !== null
+        ? computeNetMarginPct(recommendedPrice, nextLandedCost, paymentFeePct, paymentFeeFixed)
+        : nextMarginPct;
 
     items.push({
       sku: match.sku,
@@ -255,7 +283,10 @@ export async function previewSupplierCsvDiff(
       productId: match.productId,
       inventoryItemId: match.inventoryItemId,
       productTitle: match.productTitle,
+      variantTitle: match.variantTitle,
       supplierCurrency: effectiveCurrency,
+      ruleCurrency,
+      currencyMismatch,
       currentPrice: match.price,
       compareAtPrice: match.compareAtPrice,
       priorUnitCost: match.unitCost,
@@ -264,7 +295,8 @@ export async function previewSupplierCsvDiff(
       nextLandedCost,
       priorMarginPct,
       nextMarginPct,
-      recommendedPrice: safePrice !== null && status !== 'healthy' && safePrice > match.price ? safePrice : null,
+      postRepriceMarginPct,
+      recommendedPrice,
       status,
     });
   }
@@ -295,13 +327,6 @@ export async function applyRepriceJob(params: {
       403,
     );
   }
-  if (proposals.length > limits.maxVariantsPerJob) {
-    throw new PlanLimitError(
-      `Your ${limits.name} plan allows up to ${limits.maxVariantsPerJob} variants per reprice batch (${proposals.length} requested).`,
-      'JOB_VARIANT_LIMIT',
-      403,
-    );
-  }
   if (source === 'auto_rule' && !limits.allowAutoReprice) {
     throw new PlanLimitError(
       'Automatic rule repricing requires the Automation ($79/mo) or Multi-Market ($129/mo) plan.',
@@ -310,11 +335,31 @@ export async function applyRepriceJob(params: {
     );
   }
 
-  // Server-side numeric validation & compare-at normalization
-  const validatedProposals: RepriceProposalItem[] = proposals.map((p, idx) => {
+  // Deduplicate proposals by variantId (last occurrence wins) before batch limit & Shopify mutations
+  const dedupedByVariant = new Map<string, RepriceProposalItem>();
+  for (let i = 0; i < proposals.length; i++) {
+    const p = proposals[i];
     if (!p || typeof p.variantId !== 'string' || !p.variantId.trim()) {
-      throw new PlanLimitError(`Proposal #${idx + 1} is missing a valid variantId.`, 'INVALID_PROPOSAL', 400);
+      throw new PlanLimitError(`Proposal #${i + 1} is missing a valid variantId.`, 'INVALID_PROPOSAL', 400);
     }
+    dedupedByVariant.set(p.variantId.trim(), { ...p, variantId: p.variantId.trim() });
+  }
+  const uniqueProposals = Array.from(dedupedByVariant.values());
+
+  if (uniqueProposals.length > limits.maxVariantsPerJob) {
+    throw new PlanLimitError(
+      `Your ${limits.name} plan allows up to ${limits.maxVariantsPerJob} variants per reprice batch (${uniqueProposals.length} requested).`,
+      'JOB_VARIANT_LIMIT',
+      403,
+    );
+  }
+
+  const session = shop === DEMO_SHOP ? null : await store.getShop(shop);
+  const shopCurrency = session?.currencyCode || 'USD';
+  const decimals = currencyDecimals(shopCurrency);
+
+  // Server-side numeric validation & compare-at normalization
+  const validatedProposals: RepriceProposalItem[] = uniqueProposals.map((p) => {
     const nextPrice = Number(p.nextPrice);
     if (!Number.isFinite(nextPrice) || nextPrice <= 0) {
       throw new PlanLimitError(
@@ -331,6 +376,7 @@ export async function applyRepriceJob(params: {
         400,
       );
     }
+    const roundedNextPrice = roundCurrency(nextPrice, decimals);
     let nextCompareAtPrice: number | null = null;
     if (p.nextCompareAtPrice !== null && p.nextCompareAtPrice !== undefined) {
       const cap = Number(p.nextCompareAtPrice);
@@ -341,12 +387,13 @@ export async function applyRepriceJob(params: {
           400,
         );
       }
-      nextCompareAtPrice = cap > nextPrice + 0.005 ? roundMoney(cap) : null;
+      const roundedCap = roundCurrency(cap, decimals);
+      nextCompareAtPrice = roundedCap > roundedNextPrice + 0.005 ? roundedCap : null;
     }
     return {
       ...p,
-      nextPrice: roundMoney(nextPrice),
-      nextUnitCost: roundMoney(nextUnitCost),
+      nextPrice: roundedNextPrice,
+      nextUnitCost: roundCurrency(nextUnitCost, decimals),
       nextCompareAtPrice,
     };
   });
@@ -370,8 +417,6 @@ export async function applyRepriceJob(params: {
     priorUnitCost: p.priorUnitCost,
     nextUnitCost: costMutated ? p.nextUnitCost : p.priorUnitCost,
   });
-
-  const session = shop === DEMO_SHOP ? null : await store.getShop(shop);
   if (!session) {
     // Demo mode: hydrate authoritative priors from demo catalog & mutate atomically
     const catalog = store.getDemoCatalog();
@@ -480,6 +525,7 @@ export async function applyRepriceJob(params: {
       price: p.nextPrice,
       compareAtPrice: p.nextCompareAtPrice,
     })),
+    shopCurrency,
   );
 
   if (priceResult.error) {
@@ -523,7 +569,12 @@ export async function applyRepriceJob(params: {
         inventoryItemId: p.inventoryItemId,
         cost: p.nextUnitCost,
       }));
-    const costResult = await pushShopifyInventoryCostsBounded(shop, accessToken, costChanges);
+    const costResult = await pushShopifyInventoryCostsBounded(
+      shop,
+      accessToken,
+      costChanges,
+      shopCurrency,
+    );
     for (const ok of costResult.succeeded) costMutatedIds.add(ok.variantId);
     if (costResult.error) {
       const partialJob: RepriceJob = {
@@ -610,70 +661,87 @@ export async function revertRepriceJob(params: {
   }
 
   const accessToken = await getValidAccessToken(store, shop, sessionToken);
-  const priceRestore = await pushShopifyVariantPricesPartialSafe(
-    shop,
-    accessToken,
-    job.snapshots.map((s) => ({
-      productId: s.productId,
-      variantId: s.variantId,
-      price: s.priorPrice,
-      compareAtPrice: s.priorCompareAtPrice,
-    })),
-  );
-  if (priceRestore.succeeded.length > 0) {
-    await store.recordVariantPrices(
-      shop,
-      priceRestore.succeeded.map((u) => ({ variantId: u.variantId, price: u.price })),
-      plan,
-    );
-  }
+  const shopCurrency = session.currencyCode || 'USD';
+  const allChangedCostIds = job.snapshots
+    .filter((s) => s.inventoryItemId && Math.abs(s.priorUnitCost - s.nextUnitCost) > 0.001)
+    .map((s) => s.variantId);
+  const priceTargetSet = job.pendingPriceVariantIds
+    ? new Set(job.pendingPriceVariantIds)
+    : null;
+  const priceTargets = priceTargetSet
+    ? job.snapshots.filter((s) => priceTargetSet.has(s.variantId))
+    : job.snapshots;
 
-  if (priceRestore.error) {
-    const restoredIds = new Set(priceRestore.succeeded.map((u) => u.variantId));
-    const remaining = job.snapshots.filter((s) => !restoredIds.has(s.variantId));
-    if (restoredIds.size > 0) {
-      await store.saveJob(
-        {
-          ...job,
-          status: 'partial',
-          errorMessage: `Rollback partially restored ${restoredIds.size}/${job.snapshots.length} variants: ${priceRestore.error.message}`,
-          snapshots: remaining,
-        },
+  if (priceTargets.length > 0) {
+    const priceRestore = await pushShopifyVariantPricesPartialSafe(
+      shop,
+      accessToken,
+      priceTargets.map((s) => ({
+        productId: s.productId,
+        variantId: s.variantId,
+        price: s.priorPrice,
+        compareAtPrice: s.priorCompareAtPrice,
+      })),
+      shopCurrency,
+    );
+    if (priceRestore.succeeded.length > 0) {
+      await store.recordVariantPrices(
+        shop,
+        priceRestore.succeeded.map((u) => ({ variantId: u.variantId, price: u.price })),
         plan,
       );
     }
-    throw priceRestore.error;
+
+    if (priceRestore.error) {
+      const restoredIds = new Set(priceRestore.succeeded.map((u) => u.variantId));
+      const remainingPriceIds = priceTargets
+        .map((s) => s.variantId)
+        .filter((id) => !restoredIds.has(id));
+      if (restoredIds.size > 0 || !job.pendingPriceVariantIds) {
+        await store.saveJob(
+          {
+            ...job,
+            status: 'partial',
+            errorMessage: `Rollback partially restored ${job.snapshots.length - remainingPriceIds.length}/${job.snapshots.length} variant prices: ${priceRestore.error.message}`,
+            pendingPriceVariantIds: remainingPriceIds,
+            pendingCostVariantIds: job.pendingCostVariantIds ?? allChangedCostIds,
+          },
+          plan,
+        );
+      }
+      throw priceRestore.error;
+    }
   }
 
+  const costTargetSet = job.pendingCostVariantIds
+    ? new Set(job.pendingCostVariantIds)
+    : new Set(allChangedCostIds);
   const costRestores = job.snapshots
-    .filter((s) => s.inventoryItemId && Math.abs(s.priorUnitCost - s.nextUnitCost) > 0.001)
+    .filter((s) => s.inventoryItemId && costTargetSet.has(s.variantId))
     .map((s) => ({
       variantId: s.variantId,
       inventoryItemId: s.inventoryItemId,
       cost: s.priorUnitCost,
     }));
   if (costRestores.length > 0) {
-    const costRes = await pushShopifyInventoryCostsBounded(shop, accessToken, costRestores);
+    const costRes = await pushShopifyInventoryCostsBounded(
+      shop,
+      accessToken,
+      costRestores,
+      shopCurrency,
+    );
     if (costRes.error) {
       const restoredCostIds = new Set(costRes.succeeded.map((u) => u.variantId));
-      const remainingCostSnapshots = job.snapshots
-        .filter(
-          (s) =>
-            s.inventoryItemId &&
-            Math.abs(s.priorUnitCost - s.nextUnitCost) > 0.001 &&
-            !restoredCostIds.has(s.variantId),
-        )
-        .map((s) => ({
-          ...s,
-          nextPrice: s.priorPrice,
-          nextCompareAtPrice: s.priorCompareAtPrice,
-        }));
+      const remainingCostIds = costRestores
+        .map((c) => c.variantId)
+        .filter((id) => !restoredCostIds.has(id));
       await store.saveJob(
         {
           ...job,
           status: 'partial',
-          errorMessage: `Prices restored, but inventory cost rollback failed for ${remainingCostSnapshots.length} variants: ${costRes.error.message}`,
-          snapshots: remainingCostSnapshots.length > 0 ? remainingCostSnapshots : job.snapshots,
+          errorMessage: `Prices restored, but inventory cost rollback failed for ${remainingCostIds.length} variants: ${costRes.error.message}`,
+          pendingPriceVariantIds: [],
+          pendingCostVariantIds: remainingCostIds,
         },
         plan,
       );
@@ -681,8 +749,14 @@ export async function revertRepriceJob(params: {
     }
   }
 
+  const {
+    pendingPriceVariantIds: _dropPriceIds,
+    pendingCostVariantIds: _dropCostIds,
+    errorMessage: _dropErr,
+    ...cleanJob
+  } = job;
   const updated: RepriceJob = {
-    ...job,
+    ...cleanJob,
     status: 'reverted',
     revertedAt: new Date().toISOString(),
   };
@@ -690,9 +764,11 @@ export async function revertRepriceJob(params: {
   return updated;
 }
 
+const SCHEDULER_SHOP_CONCURRENCY = 4;
+
 /**
  * Isolated per-store scheduler tick: every shop and rule check executes inside
- * its own try/catch so one failing shop never aborts other stores.
+ * its own try/catch with bounded concurrency so one failing or slow shop never stalls others.
  */
 export async function runSchedulerTick(store: Store): Promise<{
   checkedShops: number;
@@ -700,30 +776,37 @@ export async function runSchedulerTick(store: Store): Promise<{
   errors: Array<{ shop: string; message: string }>;
 }> {
   const shops = await store.listShops();
-  const fx = await getFxRates('USD');
   let repricedShops = 0;
   const errors: Array<{ shop: string; message: string }> = [];
+  let cursor = 0;
 
-  for (const session of shops) {
+  async function processShop(session: (typeof shops)[number]): Promise<void> {
     const normalized = normalizePlan(session.plan);
     const limits = PLAN_LIMITS[normalized];
-    if (normalized === 'free' || !limits.allowAutoReprice) continue;
+    if (normalized === 'free' || !limits.allowAutoReprice) return;
 
-    const locked = await store.acquireSchedulerLock(session.shop, 180_000);
-    if (!locked) continue;
+    const locked = await store.acquireSchedulerLock(session.shop, 300_000);
+    if (!locked) return;
 
     try {
       const rules = (await store.listRules(session.shop)).filter((r) => r.enabled && r.autoApply);
-      if (rules.length === 0) continue;
+      if (rules.length === 0) return;
 
       const accessToken = await getValidAccessToken(store, session.shop);
-      const variants = await fetchShopifyCatalog(session.shop, accessToken);
-      await store.recordVariantPrices(
-        session.shop,
-        variants.map((v) => ({ variantId: v.variantId, price: v.price })),
-        session.plan,
-      );
-      const lowestMap = await store.getLowestPrices30d(session.shop);
+      const { variants, shopCurrency } = await fetchShopifyCatalog(session.shop, accessToken);
+      if (shopCurrency && session.currencyCode !== shopCurrency) {
+        await store
+          .upsertShop({ ...session, currencyCode: shopCurrency, updatedAt: new Date().toISOString() })
+          .catch(() => {});
+      }
+      const [fx, lowestMap] = await Promise.all([
+        getFxRates(shopCurrency),
+        store.recordVariantPrices(
+          session.shop,
+          variants.map((v) => ({ variantId: v.variantId, price: v.price })),
+          session.plan,
+        ),
+      ]);
 
       const proposals: RepriceProposalItem[] = [];
       for (const rawVariant of variants) {
@@ -805,6 +888,16 @@ export async function runSchedulerTick(store: Store): Promise<{
       await store.releaseSchedulerLock(session.shop);
     }
   }
+
+  async function worker(): Promise<void> {
+    while (cursor < shops.length) {
+      const idx = cursor++;
+      await processShop(shops[idx]);
+    }
+  }
+
+  const workerCount = Math.min(SCHEDULER_SHOP_CONCURRENCY, Math.max(1, shops.length));
+  await Promise.all(Array.from({ length: workerCount }, () => worker()));
 
   return { checkedShops: shops.length, repricedShops, errors };
 }

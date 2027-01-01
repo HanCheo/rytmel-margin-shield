@@ -1,6 +1,6 @@
 import { Pencil, Plus, Save, Trash2, X } from 'lucide-react';
 import { useRef, useState, type FormEvent } from 'react';
-import { t, type Lang } from '../lib/i18n';
+import { formatCurrencyAmount, t, type Lang } from '../lib/i18n';
 import type { CostRule, CostRuleScope, FxRates, PlanLimits, RoundingMode } from '../types';
 
 interface RulesPanelProps {
@@ -13,7 +13,7 @@ interface RulesPanelProps {
   onDeleteRule: (id: string) => Promise<void>;
 }
 
-const KEY_CURRENCIES = ['EUR', 'GBP', 'CNY', 'JPY', 'CAD', 'AUD'];
+const KEY_CURRENCIES = ['USD', 'EUR', 'GBP', 'CNY', 'JPY', 'CAD', 'AUD'];
 
 export function RulesPanel({
   lang,
@@ -138,15 +138,17 @@ export function RulesPanel({
           </span>
         </div>
 
-        <div className="fx-strip" aria-label="Reference exchange rates">
+        <div className="fx-strip" aria-label={t(lang, 'aria_fx_rates')}>
           <span className="fx-item">
             {t(lang, 'fx_base')} <strong>{fx.base}</strong>
           </span>
-          {KEY_CURRENCIES.map((code) => (
-            <span key={code} className="fx-item mono">
-              {code}: <strong>{fx.rates[code] ? fx.rates[code].toFixed(3) : '—'}</strong>
-            </span>
-          ))}
+          {KEY_CURRENCIES.filter((code) => code !== fx.base.toUpperCase())
+            .slice(0, 6)
+            .map((code) => (
+              <span key={code} className="fx-item mono">
+                {code}: <strong>{fx.rates[code] ? fx.rates[code].toFixed(3) : '—'}</strong>
+              </span>
+            ))}
         </div>
 
         <div className="table-scroll">
@@ -179,7 +181,15 @@ export function RulesPanel({
                     </td>
                     <td>
                       <span className="chip">
-                        {rule.scopeType}: {rule.scopeValue}
+                        {t(
+                          lang,
+                          `scope_${rule.scopeType}` as
+                            | 'scope_all'
+                            | 'scope_vendor'
+                            | 'scope_productType'
+                            | 'scope_tag',
+                        )}
+                        : {rule.scopeValue}
                       </span>
                     </td>
                     <td className="mono">
@@ -193,7 +203,7 @@ export function RulesPanel({
                     </td>
                     <td className="num mono">{rule.dutyPct.toFixed(1)}%</td>
                     <td className="num mono">
-                      ${rule.freightFixed.toFixed(2)}
+                      {formatCurrencyAmount(rule.freightFixed, fx.base)}
                       {rule.freightPct > 0 ? ` + ${rule.freightPct}%` : ''}
                     </td>
                     <td className="num mono">{rule.targetMarginFloorPct.toFixed(1)}%</td>
@@ -235,7 +245,7 @@ export function RulesPanel({
                           type="button"
                           className="btn btn-danger btn-sm"
                           disabled={busy}
-                          aria-label={`Delete ${rule.name}`}
+                          aria-label={t(lang, 'aria_delete_rule', { name: rule.name })}
                           onClick={() => void handleDelete(rule.id)}
                         >
                           <Trash2 size={14} />

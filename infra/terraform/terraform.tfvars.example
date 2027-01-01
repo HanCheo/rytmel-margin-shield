@@ -4,7 +4,8 @@ region               = "us-east4"
 service_name         = "inkbevel-margin-shield"
 shopify_api_key      = "your-shopify-client-id"
 shopify_api_secret   = "your-shopify-client-secret"
-cron_secret          = "replace-with-32-byte-random-hex"
+token_encryption_key = "replace-with-32-byte-random-hex"
+app_host             = "https://inkbevel-margin-shield-xxxx-uk.a.run.app"
 shopify_billing_test = true
 # Set "* * * * *" for 1-minute checks or "*/5 * * * *" for 5-minute checks
 scheduler_cron       = "*/5 * * * *"

@@ -126,7 +126,10 @@ export interface SupplierDiffItem {
   productId: string | null;
   inventoryItemId: string | null;
   productTitle: string;
+  variantTitle: string;
   supplierCurrency: string;
+  ruleCurrency: string | null;
+  currencyMismatch: boolean;
   currentPrice: number | null;
   compareAtPrice: number | null;
   priorUnitCost: number | null;
@@ -135,6 +138,7 @@ export interface SupplierDiffItem {
   nextLandedCost: number | null;
   priorMarginPct: number | null;
   nextMarginPct: number | null;
+  postRepriceMarginPct: number | null;
   recommendedPrice: number | null;
   status: MarginStatus | 'unmatched';
 }
@@ -188,6 +192,8 @@ export interface RepriceJob {
   revertedAt: string | null;
   expiresAt: string;
   errorMessage?: string;
+  pendingPriceVariantIds?: string[];
+  pendingCostVariantIds?: string[];
   snapshots: RepriceSnapshot[];
 }
 

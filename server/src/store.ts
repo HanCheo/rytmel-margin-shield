@@ -39,12 +39,18 @@ function encryptSecret(plaintext: string): string {
   return `${ENC_PREFIX}${iv.toString('hex')}:${tag.toString('hex')}:${encrypted.toString('hex')}`;
 }
 
-function decryptSecret(value: string): string {
+export function decryptSecret(value: string): string {
   if (!value || !value.startsWith(ENC_PREFIX)) return value;
   const key = getEncryptionKey();
-  if (!key) return value;
+  if (!key) {
+    throw new Error(
+      'Failed to decrypt stored Shopify token: TOKEN_ENCRYPTION_KEY or SHOPIFY_API_SECRET is not configured.',
+    );
+  }
   const parts = value.slice(ENC_PREFIX.length).split(':');
-  if (parts.length !== 3) return value;
+  if (parts.length !== 3 || parts.some((p) => !p)) {
+    throw new Error('Failed to decrypt stored Shopify token: malformed ciphertext payload.');
+  }
   try {
     const iv = Buffer.from(parts[0], 'hex');
     const tag = Buffer.from(parts[1], 'hex');
@@ -52,8 +58,10 @@ function decryptSecret(value: string): string {
     const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
     decipher.setAuthTag(tag);
     return Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString('utf8');
-  } catch {
-    return value;
+  } catch (err) {
+    throw new Error(
+      `Failed to decrypt stored Shopify token: ${err instanceof Error ? err.message : 'authentication failed'}`,
+    );
   }
 }
 
@@ -155,11 +163,12 @@ export interface Store {
 
   // Rolling 30-day lowest price tracking (EU Omnibus Directive 2019/2161 Art. 6a)
   // Strict no-op on Free tier to maintain $0 server/storage cost.
+  // Returns the 30-day lowest price map for the recorded variants to avoid a second full scan.
   recordVariantPrices(
     shop: string,
     entries: Array<{ variantId: string; price: number }>,
     plan: PlanKey,
-  ): Promise<void>;
+  ): Promise<Map<string, { price: number; observedAt: string }>>;
   getLowestPrices30d(shop: string): Promise<Map<string, { price: number; observedAt: string }>>;
 
   // Distributed per-shop lock for Cloud Scheduler concurrency safety
@@ -171,30 +180,52 @@ export interface Store {
   setDemoCatalog(variants: CatalogVariant[]): void;
 }
 
-function pruneJobsByPlan(jobs: RepriceJob[], plan: PlanKey): { keep: RepriceJob[]; removeIds: string[] } {
-  const limits = PLAN_LIMITS[plan];
+interface JobPruneMeta {
+  id: string;
+  createdAt: string;
+  expiresAt: string;
+  rowCount: number;
+}
+
+function pruneJobMetasByPlan(metas: JobPruneMeta[], plan: PlanKey): { removeIds: string[] } {
+  const limits = PLAN_LIMITS[normalizePlan(plan)];
   const nowMs = Date.now();
-  const sorted = [...jobs].sort(
+  const sorted = [...metas].sort(
     (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
   );
 
-  const keep: RepriceJob[] = [];
-  const removeIds: string[] = [];
+  let keptCount = 0;
   let rowBudget = 0;
+  const removeIds: string[] = [];
 
-  for (const job of sorted) {
-    const expired = new Date(job.expiresAt).getTime() <= nowMs;
-    const rows = job.snapshots.length;
-    const exceedsCount = keep.length >= limits.maxSnapshotJobs;
-    const exceedsRows = keep.length > 0 && rowBudget + rows > limits.maxSnapshotRows;
+  for (const meta of sorted) {
+    const expired = new Date(meta.expiresAt).getTime() <= nowMs;
+    const exceedsCount = keptCount >= limits.maxSnapshotJobs;
+    const exceedsRows = keptCount > 0 && rowBudget + meta.rowCount > limits.maxSnapshotRows;
     if (expired || exceedsCount || exceedsRows) {
-      removeIds.push(job.id);
+      removeIds.push(meta.id);
     } else {
-      keep.push(job);
-      rowBudget += rows;
+      keptCount++;
+      rowBudget += meta.rowCount;
     }
   }
+  return { removeIds };
+}
 
+function pruneJobsByPlan(jobs: RepriceJob[], plan: PlanKey): { keep: RepriceJob[]; removeIds: string[] } {
+  const { removeIds } = pruneJobMetasByPlan(
+    jobs.map((j) => ({
+      id: j.id,
+      createdAt: j.createdAt,
+      expiresAt: j.expiresAt,
+      rowCount: j.snapshots.length,
+    })),
+    plan,
+  );
+  const removeSet = new Set(removeIds);
+  const keep = jobs
+    .filter((j) => !removeSet.has(j.id))
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
   return { keep, removeIds };
 }
 
@@ -290,7 +321,7 @@ class MemoryStore implements Store {
     );
   }
 
-  async acquireSchedulerLock(shop: string, ttlMs = 180_000): Promise<boolean> {
+  async acquireSchedulerLock(shop: string, ttlMs = 300_000): Promise<boolean> {
     const now = Date.now();
     const expiresAt = this.schedulerLocks.get(shop) ?? 0;
     if (expiresAt > now) return false;
@@ -306,8 +337,9 @@ class MemoryStore implements Store {
     shop: string,
     entries: Array<{ variantId: string; price: number }>,
     plan: PlanKey,
-  ): Promise<void> {
-    if (normalizePlan(plan) === 'free' || entries.length === 0) return;
+  ): Promise<Map<string, { price: number; observedAt: string }>> {
+    const lowestMap = new Map<string, { price: number; observedAt: string }>();
+    if (normalizePlan(plan) === 'free' || entries.length === 0) return lowestMap;
     const nowMs = Date.now();
     const cutoffMs = nowMs - THIRTY_DAYS_MS;
     const nowIso = new Date(nowMs).toISOString();
@@ -325,8 +357,15 @@ class MemoryStore implements Store {
       if (!last || Math.abs(last.price - item.price) > 0.001) {
         existing.push({ price: item.price, observedAt: nowIso });
       }
-      shopMap.set(item.variantId, existing.slice(-60));
+      const trimmed = existing.slice(-60);
+      shopMap.set(item.variantId, trimmed);
+      let lowest = trimmed[0];
+      for (const e of trimmed) {
+        if (e.price < lowest.price) lowest = e;
+      }
+      if (lowest) lowestMap.set(item.variantId, lowest);
     }
+    return lowestMap;
   }
 
   async getLowestPrices30d(
@@ -423,6 +462,13 @@ class FirestoreStore implements Store {
       snapshots = raw.snapshots as RepriceSnapshot[];
     }
 
+    const pendingPriceVariantIds = Array.isArray(raw.pendingPriceVariantIds)
+      ? raw.pendingPriceVariantIds.map((v) => String(v))
+      : undefined;
+    const pendingCostVariantIds = Array.isArray(raw.pendingCostVariantIds)
+      ? raw.pendingCostVariantIds.map((v) => String(v))
+      : undefined;
+
     return {
       id: String(raw.id),
       shop: String(raw.shop),
@@ -433,6 +479,8 @@ class FirestoreStore implements Store {
       revertedAt: raw.revertedAt ? String(raw.revertedAt) : null,
       expiresAt: String(raw.expiresAt),
       ...(raw.errorMessage ? { errorMessage: String(raw.errorMessage) } : {}),
+      ...(pendingPriceVariantIds ? { pendingPriceVariantIds } : {}),
+      ...(pendingCostVariantIds ? { pendingCostVariantIds } : {}),
       snapshots,
     };
   }
@@ -606,8 +654,26 @@ class FirestoreStore implements Store {
       });
     }
 
-    const all = await this.listJobs(job.shop);
-    const { removeIds } = pruneJobsByPlan(all, plan);
+    const metaSnap = await this.db
+      .collection('job_snapshots')
+      .where('shop', '==', job.shop)
+      .select('id', 'createdAt', 'expiresAt', 'snapshotsCount')
+      .get();
+    const metas: JobPruneMeta[] = metaSnap.docs.map((doc) => {
+      const d = doc.data() as {
+        id?: string;
+        createdAt?: string;
+        expiresAt?: string;
+        snapshotsCount?: number;
+      };
+      return {
+        id: d.id ? String(d.id) : doc.id,
+        createdAt: String(d.createdAt ?? ''),
+        expiresAt: String(d.expiresAt ?? ''),
+        rowCount: Number(d.snapshotsCount ?? 0),
+      };
+    });
+    const { removeIds } = pruneJobMetasByPlan(metas, plan);
     if (removeIds.length > 0) {
       const refs: DocumentReference[] = [];
       for (const id of removeIds) {
@@ -624,31 +690,52 @@ class FirestoreStore implements Store {
     shop: string,
     entries: Array<{ variantId: string; price: number }>,
     plan: PlanKey,
-  ): Promise<void> {
-    if (normalizePlan(plan) === 'free' || entries.length === 0) return;
+  ): Promise<Map<string, { price: number; observedAt: string }>> {
+    const lowestMap = new Map<string, { price: number; observedAt: string }>();
+    if (normalizePlan(plan) === 'free' || entries.length === 0) return lowestMap;
     const nowMs = Date.now();
     const cutoffMs = nowMs - THIRTY_DAYS_MS;
     const nowIso = new Date(nowMs).toISOString();
     const expiresAtDate = new Date(nowMs + 31 * 24 * 60 * 60 * 1000);
-    const existingSnap = await this.db
-      .collection('price_history')
-      .where('shop', '==', shop)
-      .get();
+
+    // Deduplicate target entries (last price wins) and fetch only target docs via getAll()
+    const targetByVariant = new Map<string, { variantId: string; price: number; docKey: string }>();
+    const shopPrefix = this.docId(shop);
+    for (const item of entries) {
+      if (!item.variantId || !Number.isFinite(item.price) || item.price <= 0) continue;
+      const docKey = `${shopPrefix}__${item.variantId.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
+      targetByVariant.set(item.variantId, {
+        variantId: item.variantId,
+        price: item.price,
+        docKey,
+      });
+    }
+    const targets = Array.from(targetByVariant.values());
+    if (targets.length === 0) return lowestMap;
+
     const existingByVariant = new Map<
       string,
       { entries: PriceHistoryEntry[]; expiresAtMs: number | null }
     >();
-    for (const doc of existingSnap.docs) {
-      const data = doc.data() as {
-        variantId?: string;
-        entries?: PriceHistoryEntry[];
-        expiresAtDate?: unknown;
-      };
-      if (data.variantId && Array.isArray(data.entries)) {
-        existingByVariant.set(data.variantId, {
-          entries: data.entries,
-          expiresAtMs: parseFirestoreTimestampMs(data.expiresAtDate),
-        });
+    const col = this.db.collection('price_history');
+    for (let i = 0; i < targets.length; i += FIRESTORE_BATCH_LIMIT) {
+      const slice = targets.slice(i, i + FIRESTORE_BATCH_LIMIT);
+      const docs = await this.db.getAll(...slice.map((t) => col.doc(t.docKey)));
+      for (let j = 0; j < docs.length; j++) {
+        const doc = docs[j];
+        if (!doc.exists) continue;
+        const data = doc.data() as {
+          variantId?: string;
+          entries?: PriceHistoryEntry[];
+          expiresAtDate?: unknown;
+        };
+        const vid = data.variantId || slice[j].variantId;
+        if (Array.isArray(data.entries)) {
+          existingByVariant.set(vid, {
+            entries: data.entries,
+            expiresAtMs: parseFirestoreTimestampMs(data.expiresAtDate),
+          });
+        }
       }
     }
 
@@ -662,8 +749,7 @@ class FirestoreStore implements Store {
       };
     }> = [];
 
-    for (const item of entries) {
-      if (!Number.isFinite(item.price) || item.price <= 0) continue;
+    for (const item of targets) {
       const existing = existingByVariant.get(item.variantId);
       const prev = (existing?.entries ?? []).filter(
         (e) => new Date(e.observedAt).getTime() >= cutoffMs,
@@ -675,14 +761,22 @@ class FirestoreStore implements Store {
         existing?.expiresAtMs === undefined ||
         existing.expiresAtMs <= nowMs + FIFTEEN_DAYS_MS;
 
-      if (priceUnchanged && !ttlNearExpiry) continue;
-
       const nextEntries = priceUnchanged
         ? prev
         : [...prev, { price: item.price, observedAt: nowIso }].slice(-60);
-      const docKey = `${this.docId(shop)}__${item.variantId.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
+
+      if (nextEntries.length > 0) {
+        let lowest = nextEntries[0];
+        for (const e of nextEntries) {
+          if (e.price < lowest.price) lowest = e;
+        }
+        lowestMap.set(item.variantId, lowest);
+      }
+
+      if (priceUnchanged && !ttlNearExpiry) continue;
+
       pendingWrites.push({
-        docKey,
+        docKey: item.docKey,
         payload: {
           shop,
           variantId: item.variantId,
@@ -695,13 +789,15 @@ class FirestoreStore implements Store {
     for (let i = 0; i < pendingWrites.length; i += FIRESTORE_BATCH_LIMIT) {
       const batch = this.db.batch();
       for (const write of pendingWrites.slice(i, i + FIRESTORE_BATCH_LIMIT)) {
-        batch.set(this.db.collection('price_history').doc(write.docKey), write.payload);
+        batch.set(col.doc(write.docKey), write.payload);
       }
       await batch.commit();
     }
+
+    return lowestMap;
   }
 
-  async acquireSchedulerLock(shop: string, ttlMs = 180_000): Promise<boolean> {
+  async acquireSchedulerLock(shop: string, ttlMs = 300_000): Promise<boolean> {
     const ref = this.db.collection('scheduler_locks').doc(this.docId(shop));
     const nowMs = Date.now();
     return this.db.runTransaction(async (tx) => {

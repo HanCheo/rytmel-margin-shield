@@ -1,3 +1,5 @@
+import { currencyDecimals } from './landedCost';
+
 export type Lang = 'en' | 'ko';
 
 const LANG_STORAGE_KEY = 'inkbevel_lang';
@@ -60,26 +62,48 @@ export function persistLang(lang: Lang): void {
   }
 }
 
+const CURRENCY_SYMBOLS: Record<string, string> = {
+  USD: '$',
+  EUR: '€',
+  GBP: '£',
+  CNY: '¥',
+  JPY: '¥',
+  KRW: '₩',
+  CAD: 'CA$',
+  AUD: 'A$',
+};
+
+export function currencySymbol(currency = 'USD'): string {
+  const code = (currency || 'USD').toUpperCase();
+  return CURRENCY_SYMBOLS[code] ?? `${code} `;
+}
+
 export function formatCurrencyAmount(value: number | null, currency = 'USD'): string {
   if (value === null || !Number.isFinite(value)) return '—';
   const code = (currency || 'USD').toUpperCase();
-  const zeroDec = code === 'JPY' || code === 'KRW';
-  const formatted = value.toLocaleString('en-US', {
-    minimumFractionDigits: zeroDec ? 0 : 2,
-    maximumFractionDigits: zeroDec ? 0 : 2,
+  const decimals = currencyDecimals(code);
+  const absFormatted = Math.abs(value).toLocaleString('en-US', {
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals,
   });
-  const symbols: Record<string, string> = {
-    USD: '$',
-    EUR: '€',
-    GBP: '£',
-    CNY: '¥',
-    JPY: '¥',
-    KRW: '₩',
-    CAD: 'CA$',
-    AUD: 'A$',
-  };
-  const sym = symbols[code];
-  return sym ? `${sym}${formatted}` : `${code} ${formatted}`;
+  const sign = value < 0 ? '-' : '';
+  const sym = CURRENCY_SYMBOLS[code];
+  return sym ? `${sign}${sym}${absFormatted}` : `${sign}${code} ${absFormatted}`;
+}
+
+export function formatWholeCurrency(value: number, currency = 'USD'): string {
+  const code = (currency || 'USD').toUpperCase();
+  const absFormatted = Math.round(Math.abs(value)).toLocaleString('en-US');
+  const sign = value < 0 ? '-' : '';
+  const sym = CURRENCY_SYMBOLS[code];
+  return sym ? `${sign}${sym}${absFormatted}` : `${sign}${code} ${absFormatted}`;
+}
+
+export function formatPct(value: number, digits = 1): string {
+  if (!Number.isFinite(value)) return '—';
+  const threshold = Math.pow(10, -digits) / 2;
+  const clean = Math.abs(value) < threshold ? 0 : value;
+  return `${clean.toFixed(digits)}%`;
 }
 
 const DICT = {
@@ -112,6 +136,7 @@ const DICT = {
     queue_sub:
       'Model tariff, supplier cost, and FX shocks on top of active rules, verify EU Omnibus 30-day lowest compare-at limits, then snapshot and apply.',
     btn_clamp_omnibus: 'Clamp Compare-at to 30d Low ({count})',
+    btn_unclamp_omnibus: 'Clear Omnibus Clamp ({count})',
     btn_dry_run: 'Dry-Run & Apply ({count} SKUs)',
     presets_label: 'Scenario Presets',
     preset_baseline: 'Baseline (0%)',
@@ -311,6 +336,36 @@ const DICT = {
     th_new_cost: 'New Cost',
     th_new_landed: 'New Landed',
     th_margin_shift: 'Margin Shift',
+    supplier_modal_title: 'Confirm Supplier CSV Update ({count} SKUs)',
+    supplier_modal_sub:
+      'Review matched price and unit-cost changes before saving a pre-change rollback snapshot.',
+    chip_currency_mismatch: 'CSV {csv} ≠ Rule {rule}',
+    scope_all: 'All',
+    scope_vendor: 'Vendor',
+    scope_productType: 'Type',
+    scope_tag: 'Tag',
+    aria_delete_rule: 'Delete {name}',
+    aria_fx_rates: 'Reference exchange rates',
+    aria_select_sku: 'Select {sku}',
+    aria_safe_price_sku: 'Safe price for {sku}',
+    aria_reset_safe_price: 'Reset safe price for {sku}',
+    title_reset_safe_price: 'Reset to auto-calculated safe price',
+    title_omnibus_excess: 'Compare-at exceeds 30-day lowest ({low}) by {delta}',
+    aria_confirm_reprice: 'Confirm safe repricing',
+    notice_omnibus_cleared: 'Cleared EU Omnibus compare-at clamp selection.',
+    notice_plan_switched: 'Switched interactive demo to {plan} ({interval}).',
+    job_label_reprice: 'Inkbevel Margin Reprice ({count} SKUs)',
+    job_label_reprice_omnibus: 'Inkbevel Margin & Omnibus Reprice ({count} SKUs)',
+    job_label_supplier: 'Supplier CSV Update ({count} SKUs)',
+    err_load_audit: 'Failed to load margin audit.',
+    err_sync_billing: 'Failed to sync subscription.',
+    err_apply_reprice: 'Reprice apply failed.',
+    err_save_rule: 'Failed to save rule.',
+    err_delete_rule: 'Failed to delete rule.',
+    err_rollback: 'Rollback failed.',
+    err_billing: 'Billing request failed.',
+    err_supplier_apply: 'Supplier apply failed.',
+    base_store_meta: 'Base {price} {currency}',
 
     // Markets panel
     markets_title: 'Multi-Market Margin Floors & Local FX Pricing',
@@ -375,6 +430,7 @@ const DICT = {
     queue_sub:
       '활성 원가 규칙 위에 관세·공급가·환율 충격을 시뮬레이션하고, EU Omnibus 30일 최저가 정가 한도를 검증한 뒤 스냅샷 저장 후 반영하세요.',
     btn_clamp_omnibus: '정가를 30일 최저가로 제한 ({count})',
+    btn_unclamp_omnibus: 'Omnibus 제한 해제 ({count})',
     btn_dry_run: '사전 검토 및 반영 ({count}개 SKU)',
     presets_label: '시나리오 프리셋',
     preset_baseline: '기준선 (0%)',
@@ -574,6 +630,36 @@ const DICT = {
     th_new_cost: '신규 원가',
     th_new_landed: '신규 랜디드 원가',
     th_margin_shift: '마진 변화',
+    supplier_modal_title: '공급사 CSV 변경 반영 확인 ({count}개 SKU)',
+    supplier_modal_sub:
+      '변경 전 롤백 스냅샷을 저장하기 전에 일치한 판매가·단가 변경 내역을 최종 확인하세요.',
+    chip_currency_mismatch: 'CSV {csv} ≠ 규칙 {rule}',
+    scope_all: '전체',
+    scope_vendor: '공급사',
+    scope_productType: '상품 유형',
+    scope_tag: '태그',
+    aria_delete_rule: '{name} 삭제',
+    aria_fx_rates: '기준 환율',
+    aria_select_sku: '{sku} 선택',
+    aria_safe_price_sku: '{sku} 안전 판매가',
+    aria_reset_safe_price: '{sku} 안전 판매가 초기화',
+    title_reset_safe_price: '자동 계산된 안전 판매가로 복원',
+    title_omnibus_excess: '정가가 30일 최저가({low})를 {delta} 초과합니다',
+    aria_confirm_reprice: '안전 가격 반영 확인',
+    notice_omnibus_cleared: 'EU Omnibus 정가 제한 선택을 해제했습니다.',
+    notice_plan_switched: '인터랙티브 데모를 {plan} ({interval}) 플랜으로 전환했습니다.',
+    job_label_reprice: 'Inkbevel 마진 가격 조정 ({count}개 SKU)',
+    job_label_reprice_omnibus: 'Inkbevel 마진·Omnibus 가격 조정 ({count}개 SKU)',
+    job_label_supplier: '공급사 CSV 업데이트 ({count}개 SKU)',
+    err_load_audit: '마진 진단을 불러오지 못했습니다.',
+    err_sync_billing: '구독 상태를 동기화하지 못했습니다.',
+    err_apply_reprice: '가격 조정 반영에 실패했습니다.',
+    err_save_rule: '규칙 저장에 실패했습니다.',
+    err_delete_rule: '규칙 삭제에 실패했습니다.',
+    err_rollback: '롤백에 실패했습니다.',
+    err_billing: '결제 요청에 실패했습니다.',
+    err_supplier_apply: '공급사 CSV 반영에 실패했습니다.',
+    base_store_meta: '기본 {price} {currency}',
 
     // Markets panel
     markets_title: '멀티마켓 마진 하한 & 현지 통화 가격',

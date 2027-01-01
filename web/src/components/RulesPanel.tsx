@@ -1,8 +1,10 @@
 import { Pencil, Plus, Save, Trash2, X } from 'lucide-react';
 import { useRef, useState, type FormEvent } from 'react';
+import { t, type Lang } from '../lib/i18n';
 import type { CostRule, CostRuleScope, FxRates, PlanLimits, RoundingMode } from '../types';
 
 interface RulesPanelProps {
+  lang: Lang;
   rules: CostRule[];
   fx: FxRates;
   limits: PlanLimits;
@@ -14,6 +16,7 @@ interface RulesPanelProps {
 const KEY_CURRENCIES = ['EUR', 'GBP', 'CNY', 'JPY', 'CAD', 'AUD'];
 
 export function RulesPanel({
+  lang,
   rules,
   fx,
   limits,
@@ -119,20 +122,25 @@ export function RulesPanel({
       <section className="panel">
         <div className="panel-head">
           <div>
-            <h2>Scoped Landed-Cost &amp; FX Rules</h2>
+            <h2>{t(lang, 'rules_title')}</h2>
             <p className="panel-sub">
-              Precedence: Tag &rarr; Product Type &rarr; Vendor &rarr; Global. Using {rules.length} of{' '}
-              {limits.maxRules} rules on {limits.name}.
+              {t(lang, 'rules_sub', {
+                used: rules.length,
+                max: limits.maxRules,
+                plan: limits.name,
+              })}
             </p>
           </div>
           <span className="chip">
-            FX: {fx.source === 'frankfurter' ? `Live Daily FX (${fx.date})` : `Fallback (${fx.date})`}
+            {fx.source === 'frankfurter'
+              ? t(lang, 'fx_live', { date: fx.date })
+              : t(lang, 'fx_fallback', { date: fx.date })}
           </span>
         </div>
 
         <div className="fx-strip" aria-label="Reference exchange rates">
           <span className="fx-item">
-            Base <strong>{fx.base}</strong>
+            {t(lang, 'fx_base')} <strong>{fx.base}</strong>
           </span>
           {KEY_CURRENCIES.map((code) => (
             <span key={code} className="fx-item mono">
@@ -145,15 +153,15 @@ export function RulesPanel({
           <table className="data-table">
             <thead>
               <tr>
-                <th>Rule Name</th>
-                <th>Scope</th>
-                <th>Currency / FX</th>
-                <th className="num">Duty %</th>
-                <th className="num">Freight</th>
-                <th className="num">Floor %</th>
-                <th>Rounding</th>
-                <th>Auto-Reprice</th>
-                <th className="num">Actions</th>
+                <th>{t(lang, 'th_rule_name')}</th>
+                <th>{t(lang, 'th_scope')}</th>
+                <th>{t(lang, 'th_currency_fx')}</th>
+                <th className="num">{t(lang, 'th_duty_pct')}</th>
+                <th className="num">{t(lang, 'th_freight')}</th>
+                <th className="num">{t(lang, 'th_floor_pct')}</th>
+                <th>{t(lang, 'th_rounding')}</th>
+                <th>{t(lang, 'th_auto_reprice')}</th>
+                <th className="num">{t(lang, 'th_actions')}</th>
               </tr>
             </thead>
             <tbody>
@@ -164,7 +172,9 @@ export function RulesPanel({
                     <td>
                       <div className="sku-title">
                         {rule.name}
-                        {!rule.enabled && <span className="sku-sub"> (Disabled)</span>}
+                        {!rule.enabled && (
+                          <span className="sku-sub"> {t(lang, 'rule_disabled_tag')}</span>
+                        )}
                       </div>
                     </td>
                     <td>
@@ -174,8 +184,12 @@ export function RulesPanel({
                     </td>
                     <td className="mono">
                       {rule.supplierCurrency}
-                      {rule.fxRateOverride !== null ? ` (×${rule.fxRateOverride.toFixed(2)})` : ' (Live)'}
-                      {rule.fxBufferPct > 0 ? ` +${rule.fxBufferPct}% buf` : ''}
+                      {rule.fxRateOverride !== null
+                        ? ` (×${rule.fxRateOverride.toFixed(2)})`
+                        : ` ${t(lang, 'rule_live_tag')}`}
+                      {rule.fxBufferPct > 0
+                        ? ` +${rule.fxBufferPct}% ${t(lang, 'rule_buf_tag')}`
+                        : ''}
                     </td>
                     <td className="num mono">{rule.dutyPct.toFixed(1)}%</td>
                     <td className="num mono">
@@ -183,10 +197,14 @@ export function RulesPanel({
                       {rule.freightPct > 0 ? ` + ${rule.freightPct}%` : ''}
                     </td>
                     <td className="num mono">{rule.targetMarginFloorPct.toFixed(1)}%</td>
-                    <td className="mono">{rule.rounding}</td>
+                    <td className="mono">
+                      {rule.rounding === 'none' ? t(lang, 'opt_exact') : rule.rounding}
+                    </td>
                     <td>
                       <span className={`status-pill ${rule.autoApply ? 'status-applied' : 'status-reverted'}`}>
-                        {rule.autoApply ? 'Scheduled' : 'Manual Queue'}
+                        {rule.autoApply
+                          ? t(lang, 'rule_scheduled')
+                          : t(lang, 'rule_manual_queue')}
                       </span>
                     </td>
                     <td className="num">
@@ -198,7 +216,7 @@ export function RulesPanel({
                           onClick={() => startEdit(rule)}
                         >
                           <Pencil size={13} />
-                          Edit
+                          {t(lang, 'btn_edit')}
                         </button>
                         <button
                           type="button"
@@ -211,7 +229,7 @@ export function RulesPanel({
                             })
                           }
                         >
-                          {rule.enabled ? 'Disable' : 'Enable'}
+                          {rule.enabled ? t(lang, 'btn_disable') : t(lang, 'btn_enable')}
                         </button>
                         <button
                           type="button"
@@ -230,7 +248,7 @@ export function RulesPanel({
               {rules.length === 0 && (
                 <tr>
                   <td colSpan={9} className="empty-state">
-                    No custom rules configured. Default 35% margin floor applies globally.
+                    {t(lang, 'rules_empty')}
                   </td>
                 </tr>
               )}
@@ -242,57 +260,66 @@ export function RulesPanel({
       <section ref={formPanelRef} className={`panel ${editingRuleId ? 'panel-editing' : ''}`}>
         <div className="panel-head">
           <div>
-            <h2>{editingRuleId ? 'Edit Landed-Cost Rule' : 'Add Landed-Cost Rule'}</h2>
+            <h2>
+              {editingRuleId
+                ? t(lang, 'rule_form_edit_title')
+                : t(lang, 'rule_form_add_title')}
+            </h2>
             <p className="panel-sub">
               {editingRuleId
-                ? `Updating "${name || 'rule'}" in place. Preserves existing enabled state (${editingEnabled ? 'Enabled' : 'Disabled'}).`
-                : 'Define supplier currency, customs duty, inbound freight, payment fee, and target floor.'}
+                ? t(lang, 'rule_form_edit_sub', {
+                    name: name || 'rule',
+                    state: editingEnabled
+                      ? t(lang, 'state_enabled')
+                      : t(lang, 'state_disabled'),
+                  })
+                : t(lang, 'rule_form_add_sub')}
             </p>
           </div>
           {editingRuleId && (
             <button type="button" className="btn btn-secondary btn-sm" onClick={resetForm}>
               <X size={14} />
-              Cancel Edit
+              {t(lang, 'btn_cancel_edit')}
             </button>
           )}
         </div>
         <form onSubmit={handleSubmit} className="panel-body">
           <div className="controls-row" style={{ padding: 0, border: 0, background: 'transparent' }}>
             <div className="field">
-              <label htmlFor="rule-name">Rule Name</label>
+              <label htmlFor="rule-name">{t(lang, 'lbl_rule_name')}</label>
               <input
                 id="rule-name"
                 required
-                placeholder="e.g. UK Apparel Tariff"
+                placeholder={t(lang, 'ph_rule_name')}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
               />
             </div>
             <div className="field">
-              <label htmlFor="rule-scope-type">Scope Type</label>
+              <label htmlFor="rule-scope-type">{t(lang, 'lbl_scope_type')}</label>
               <select
                 id="rule-scope-type"
                 value={scopeType}
                 onChange={(e) => setScopeType(e.target.value as CostRuleScope)}
               >
-                <option value="vendor">Vendor</option>
-                <option value="productType">Product Type</option>
-                <option value="tag">Tag</option>
-                <option value="all">Global Catalog</option>
+                <option value="vendor">{t(lang, 'opt_vendor')}</option>
+                <option value="productType">{t(lang, 'opt_product_type')}</option>
+                <option value="tag">{t(lang, 'opt_tag')}</option>
+                <option value="all">{t(lang, 'opt_global')}</option>
               </select>
             </div>
             <div className="field">
-              <label htmlFor="rule-scope-val">Scope Value</label>
+              <label htmlFor="rule-scope-val">{t(lang, 'lbl_scope_val')}</label>
               <input
                 id="rule-scope-val"
                 disabled={scopeType === 'all'}
-                placeholder={scopeType === 'all' ? '*' : 'Exact match value'}
+                placeholder={scopeType === 'all' ? '*' : t(lang, 'ph_scope_val')}
                 value={scopeType === 'all' ? '*' : scopeValue}
                 onChange={(e) => setScopeValue(e.target.value)}
               />
             </div>
             <div className="field">
-              <label htmlFor="rule-currency">Supplier Currency</label>
+              <label htmlFor="rule-currency">{t(lang, 'lbl_supplier_currency')}</label>
               <select
                 id="rule-currency"
                 value={supplierCurrency}
@@ -307,19 +334,19 @@ export function RulesPanel({
               </select>
             </div>
             <div className="field">
-              <label htmlFor="rule-fx">FX Multiplier Override (optional)</label>
+              <label htmlFor="rule-fx">{t(lang, 'lbl_fx_override')}</label>
               <input
                 id="rule-fx"
                 type="number"
                 step="0.01"
                 min="0.1"
-                placeholder="Live FX"
+                placeholder={t(lang, 'ph_live_fx')}
                 value={fxRateOverride}
                 onChange={(e) => setFxRateOverride(e.target.value)}
               />
             </div>
             <div className="field">
-              <label htmlFor="rule-fx-buffer">FX Volatility Buffer (%)</label>
+              <label htmlFor="rule-fx-buffer">{t(lang, 'lbl_fx_buffer')}</label>
               <input
                 id="rule-fx-buffer"
                 type="number"
@@ -331,7 +358,7 @@ export function RulesPanel({
               />
             </div>
             <div className="field">
-              <label htmlFor="rule-duty">Customs Duty (%)</label>
+              <label htmlFor="rule-duty">{t(lang, 'lbl_duty')}</label>
               <input
                 id="rule-duty"
                 type="number"
@@ -343,7 +370,7 @@ export function RulesPanel({
               />
             </div>
             <div className="field">
-              <label htmlFor="rule-freight">Freight Fixed ($/unit)</label>
+              <label htmlFor="rule-freight">{t(lang, 'lbl_freight_fixed')}</label>
               <input
                 id="rule-freight"
                 type="number"
@@ -354,7 +381,7 @@ export function RulesPanel({
               />
             </div>
             <div className="field">
-              <label htmlFor="rule-freight-pct">Freight (%)</label>
+              <label htmlFor="rule-freight-pct">{t(lang, 'lbl_freight_pct')}</label>
               <input
                 id="rule-freight-pct"
                 type="number"
@@ -365,7 +392,7 @@ export function RulesPanel({
               />
             </div>
             <div className="field">
-              <label htmlFor="rule-fee-pct">Payment Fee (%)</label>
+              <label htmlFor="rule-fee-pct">{t(lang, 'lbl_fee_pct')}</label>
               <input
                 id="rule-fee-pct"
                 type="number"
@@ -377,7 +404,7 @@ export function RulesPanel({
               />
             </div>
             <div className="field">
-              <label htmlFor="rule-fee-fixed">Payment Fixed ($)</label>
+              <label htmlFor="rule-fee-fixed">{t(lang, 'lbl_fee_fixed')}</label>
               <input
                 id="rule-fee-fixed"
                 type="number"
@@ -388,7 +415,7 @@ export function RulesPanel({
               />
             </div>
             <div className="field">
-              <label htmlFor="rule-floor">Target Margin Floor (%)</label>
+              <label htmlFor="rule-floor">{t(lang, 'lbl_floor')}</label>
               <input
                 id="rule-floor"
                 type="number"
@@ -400,7 +427,7 @@ export function RulesPanel({
               />
             </div>
             <div className="field">
-              <label htmlFor="rule-rounding">Rounding</label>
+              <label htmlFor="rule-rounding">{t(lang, 'lbl_rounding')}</label>
               <select
                 id="rule-rounding"
                 value={rounding}
@@ -409,7 +436,7 @@ export function RulesPanel({
                 <option value=".99">.99</option>
                 <option value=".95">.95</option>
                 <option value=".00">.00</option>
-                <option value="none">Exact</option>
+                <option value="none">{t(lang, 'opt_exact')}</option>
               </select>
             </div>
           </div>
@@ -426,19 +453,19 @@ export function RulesPanel({
                 onChange={(e) => setAutoApply(e.target.checked)}
               />
               <span>
-                Enable scheduled auto-repricing
-                {!limits.allowAutoReprice ? ' (Automation plan or higher)' : ''}
+                {t(lang, 'lbl_auto_apply')}
+                {!limits.allowAutoReprice ? t(lang, 'lbl_auto_apply_gate') : ''}
               </span>
             </label>
             <div className="toolbar-actions">
               {editingRuleId && (
                 <button type="button" className="btn btn-secondary" onClick={resetForm}>
-                  Cancel Edit
+                  {t(lang, 'btn_cancel_edit')}
                 </button>
               )}
               <button type="submit" className="btn btn-primary" disabled={busy || !name.trim()}>
                 {editingRuleId ? <Save size={15} /> : <Plus size={15} />}
-                {editingRuleId ? 'Save Changes' : 'Save Cost Rule'}
+                {editingRuleId ? t(lang, 'btn_save_changes') : t(lang, 'btn_save_rule')}
               </button>
             </div>
           </div>

@@ -13,5 +13,8 @@ interface ImportMeta {
 interface Window {
   shopify?: {
     idToken?: () => Promise<string>;
+    config?: {
+      locale?: string;
+    };
   };
 }

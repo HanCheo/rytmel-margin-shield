@@ -16,6 +16,19 @@ export const FALLBACK_FX_RATES: Record<string, number> = {
   CHF: 0.88,
 };
 
+function rebaseFallbackRates(normalizedBase: string): Record<string, number> {
+  const basePerUsd = FALLBACK_FX_RATES[normalizedBase];
+  if (normalizedBase === 'USD' || !basePerUsd || basePerUsd <= 0) {
+    return { ...FALLBACK_FX_RATES, [normalizedBase]: 1 };
+  }
+  const rebased: Record<string, number> = {};
+  for (const [code, ratePerUsd] of Object.entries(FALLBACK_FX_RATES)) {
+    rebased[code] = Math.round((ratePerUsd / basePerUsd) * 1_000_000) / 1_000_000;
+  }
+  rebased[normalizedBase] = 1;
+  return rebased;
+}
+
 let cached: { data: FxRates; expiresAt: number } | null = null;
 
 export async function getFxRates(base = 'USD'): Promise<FxRates> {
@@ -24,6 +37,7 @@ export async function getFxRates(base = 'USD'): Promise<FxRates> {
     return cached.data;
   }
 
+  const fallbackRates = rebaseFallbackRates(normalizedBase);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
 
@@ -44,7 +58,7 @@ export async function getFxRates(base = 'USD'): Promise<FxRates> {
     const result: FxRates = {
       base: normalizedBase,
       date: body.date ?? new Date().toISOString().slice(0, 10),
-      rates: { ...FALLBACK_FX_RATES, ...body.rates, [normalizedBase]: 1 },
+      rates: { ...fallbackRates, ...body.rates, [normalizedBase]: 1 },
       source: 'frankfurter',
       fetchedAt: new Date().toISOString(),
     };
@@ -54,7 +68,7 @@ export async function getFxRates(base = 'USD'): Promise<FxRates> {
     return {
       base: normalizedBase,
       date: new Date().toISOString().slice(0, 10),
-      rates: { ...FALLBACK_FX_RATES, [normalizedBase]: 1 },
+      rates: fallbackRates,
       source: 'fallback',
       fetchedAt: new Date().toISOString(),
     };

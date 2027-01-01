@@ -166,14 +166,14 @@ export function computeOmnibusCompliance(
     effectiveNextPrice !== undefined && effectiveNextPrice !== null && Number.isFinite(effectiveNextPrice)
       ? effectiveNextPrice
       : currentPrice;
-  const showsDiscount = compareAtPrice > currentPrice + 0.001;
-  const exceeds30d = compareAtPrice > lowestPrice30d + 0.001;
+  const showsDiscount = compareAtPrice > currentPrice + 0.005;
+  const exceeds30d = compareAtPrice > lowestPrice30d + 0.005;
   const omnibusViolation = showsDiscount && exceeds30d;
   const omnibusExcessDelta = omnibusViolation ? roundMoney(compareAtPrice - lowestPrice30d) : 0;
 
   let omnibusSafeCompareAt: number | null = compareAtPrice;
   if (omnibusViolation) {
-    omnibusSafeCompareAt = lowestPrice30d > sellingPrice + 0.001 ? roundMoney(lowestPrice30d) : null;
+    omnibusSafeCompareAt = lowestPrice30d > sellingPrice + 0.005 ? roundMoney(lowestPrice30d) : null;
   }
 
   return {
@@ -287,6 +287,7 @@ export function evaluateVariantMargin(
     paymentFeeFixed,
     rounding,
   );
+  const mathImpossible = safePrice === null;
   const recommendedPrice =
     safePrice !== null && status !== 'healthy' && safePrice > variant.price ? safePrice : null;
   const priceDelta = recommendedPrice !== null ? roundMoney(recommendedPrice - variant.price) : null;
@@ -311,8 +312,11 @@ export function evaluateVariantMargin(
       ? computeNetRevenue(recommendedPrice, paymentFeePct, paymentFeeFixed) - landedCost
       : currentUnitProfit;
 
-  const monthlyBleed =
-    status === 'healthy'
+  const monthlyBleed = mathImpossible
+    ? currentUnitProfit < 0
+      ? roundMoney(-currentUnitProfit * monthlyUnits)
+      : 0
+    : status === 'healthy'
       ? 0
       : roundMoney(Math.max(0, (targetUnitProfit - currentUnitProfit) * monthlyUnits));
   const projectedMonthlyProfitGain =
@@ -339,6 +343,7 @@ export function evaluateVariantMargin(
     recommendedPrice,
     priceDelta,
     status,
+    mathImpossible,
     lowestPrice30d,
     omnibusViolation: omnibus.omnibusViolation,
     omnibusExcessDelta: omnibus.omnibusExcessDelta,
@@ -392,7 +397,7 @@ export function parseCsvMatrix(text: string): string[][] {
 
 function parseNumeric(raw: string | undefined): number | null {
   if (!raw) return null;
-  const cleaned = raw.replace(/[$,%\s€£¥]/g, '').replace(/,/g, '');
+  const cleaned = raw.replace(/[$,%\s€£¥₩]/g, '').replace(/,/g, '');
   if (!cleaned) return null;
   const n = Number(cleaned);
   return Number.isFinite(n) ? n : null;
@@ -439,10 +444,11 @@ export function parseSupplierCsv(csvText: string): { rows: SupplierCsvRow[]; err
       errors.push(`Row ${r + 1} (${sku}): invalid numeric cost.`);
       continue;
     }
+    const rawCurrency = currencyIdx >= 0 ? (line[currencyIdx] ?? '').trim() : '';
     rows.push({
       sku,
       cost,
-      currency: (currencyIdx >= 0 && line[currencyIdx] ? line[currencyIdx] : 'USD').toUpperCase(),
+      currency: rawCurrency ? rawCurrency.toUpperCase() : null,
       dutyPct: dutyIdx >= 0 ? parseNumeric(line[dutyIdx]) : null,
       freightFixed: freightIdx >= 0 ? parseNumeric(line[freightIdx]) : null,
       freightPct: freightPctIdx >= 0 ? parseNumeric(line[freightPctIdx]) : null,

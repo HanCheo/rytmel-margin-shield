@@ -41,7 +41,8 @@
     multi_market: { en: '$1,238/yr billed annually · 14-day free trial', ko: '연 $1,238 청구 · 14일 무료 체험' }
   };
 
-  const LANG_STORAGE_KEY = 'inkbevel_site_lang';
+  const LANG_STORAGE_KEY = 'inkbevel_lang';
+  const LEGACY_LANG_STORAGE_KEY = 'inkbevel_site_lang';
 
   const I18N = {
     en: {
@@ -49,7 +50,7 @@
       nav_how: 'How It Works',
       nav_pricing: 'Pricing',
       nav_support: 'Support',
-      cta_sandbox: 'Launch Sandbox',
+      cta_sandbox: 'Launch Demo',
       hero_title: 'Protect Shopify margins and EU Omnibus compliance before costs shift.',
       hero_lead: 'Simulate customs duty spikes, supplier price increases, FX volatility buffers, and EU 30-day lowest-price compare-at rules—then download a Shopify price update CSV or automate repricing with 1-click rollback.',
       hero_cta_audit: 'Run Free CSV Audit',
@@ -118,7 +119,7 @@
       th_status: 'Status',
       arch_title: 'Built for Cross-Border Shopify Teams',
       arch_sub: 'Go beyond manual spreadsheets. Run Inkbevel Margin inside Shopify Admin for continuous duty, FX buffer, and EU Omnibus price governance.',
-      arch_cta: 'Inspect Embedded App Sandbox',
+      arch_cta: 'Inspect Embedded App Demo',
       ledger_1_h: 'Landed-Cost & FX Buffer Rules',
       ledger_1_p: 'Assign customs duty, inbound freight, payment fees, FX volatility buffers, and target margin floors by Vendor, Product Type, Tag, or Global catalog using daily exchange rates or custom overrides.',
       ledger_2_h: 'EU Omnibus 30-Day Lowest Price Guard',
@@ -131,7 +132,7 @@
       bill_annual: 'Annual (Save 20%)',
       per_mo: '/mo',
       plan_f_name: 'Free Audit',
-      plan_f_sub: 'Free forever · Zero server storage',
+      plan_f_sub: 'Free forever · 100% local browser audit',
       plan_f_1: '100% in-browser CSV Margin & EU Omnibus audit',
       plan_f_2: 'FX Volatility Buffer & Break-Even Price modeling',
       plan_f_3: '1-click compare-at clamping & Shopify CSV export',
@@ -143,7 +144,7 @@
       plan_s_2: '15 landed-cost & FX buffer rules',
       plan_s_3: 'Supplier CSV diff, custom overrides & 30d Omnibus guard',
       plan_s_4: '30-day verified 1-click rollback snapshots',
-      plan_s_cta: 'Try in Interactive Sandbox',
+      plan_s_cta: 'Try Interactive Demo',
       plan_a_1: 'Up to 2,500 variants per reprice batch',
       plan_a_2: '50 landed-cost & FX buffer rules',
       plan_a_3: 'Scheduled FX & margin-floor auto-repricing',
@@ -155,13 +156,15 @@
       plan_m_4: '90-day rollback history & 30d Omnibus history',
       plan_m_cta: 'Explore Multi-Market Demo',
       footer_audit: 'Free CSV Audit',
-      footer_demo: 'Embedded App Sandbox',
+      footer_demo: 'Embedded App Demo',
+      footer_privacy: 'Privacy Policy',
       // Dynamic strings
       all_vendors: 'All Vendors',
       status_loss: 'Loss',
       status_below_floor: 'Below Floor',
       status_healthy: 'Healthy',
       keep_label: 'Keep',
+      impossible_label: 'Impossible',
       break_even_label: 'Break-even',
       was_label: 'Was',
       low30d_label: '30d low',
@@ -176,6 +179,7 @@
       csv_err_cols: 'Could not detect required columns. Include Shopify columns ("Variant Price" and "Cost per item") or generic "price" and "cost" headers.',
       csv_err_rows: 'No rows with valid numeric Price and Cost values were found in "{file}".',
       csv_loaded: 'Loaded "{file}": {count} SKUs parsed locally (0 bytes uploaded)',
+      csv_loaded_skipped: 'Loaded "{file}": {count} SKUs parsed locally ({skipped} invalid rows skipped · 0 bytes uploaded)',
       badge_sample: 'Shopify multi-variant format (8 columns)',
       badge_preserved: 'Preserves all {count} uploaded columns',
       per_month_suffix: '/mo',
@@ -188,7 +192,7 @@
       nav_how: '작동 방식',
       nav_pricing: '요금제',
       nav_support: '문의',
-      cta_sandbox: '샌드박스 열기',
+      cta_sandbox: '데모 열기',
       hero_title: '원가와 환율이 변하기 전에 Shopify 마진과 EU Omnibus 규정을 지키세요.',
       hero_lead: '관세 인상, 공급가 상승, 환율 변동성 버퍼, EU 30일 최저가 정가 기준을 카탈로그 전체에 즉시 시뮬레이션하고 Shopify 가격 CSV를 받거나 원클릭 롤백으로 자동 조정하세요.',
       hero_cta_audit: '무료 CSV 마진 진단',
@@ -257,7 +261,7 @@
       th_status: '상태',
       arch_title: '크로스보더 Shopify 운영팀을 위한 설계',
       arch_sub: '일회성 스프레드시트를 넘어, Shopify Admin 안의 Inkbevel Margin으로 관세·환율 버퍼·EU Omnibus 정가 기준을 상시 통제하세요.',
-      arch_cta: '임베디드 앱 샌드박스 보기',
+      arch_cta: '임베디드 앱 데모 보기',
       ledger_1_h: '랜디드 원가 & 환율 변동성 버퍼 규칙',
       ledger_1_p: '공급사, 상품 유형, 태그, 전체 카탈로그 단위로 관세율, 운임, 결제 수수료, 환율 버퍼, 마진 하한을 지정합니다. 일일 실시간 환율과 수동 환율 오버라이드를 함께 지원합니다.',
       ledger_2_h: 'EU Omnibus 30일 최저가 자동 감시',
@@ -270,7 +274,7 @@
       bill_annual: '연간 결제 (20% 할인)',
       per_mo: '/월',
       plan_f_name: 'Free Audit',
-      plan_f_sub: '영구 무료 · 서버 저장 없음',
+      plan_f_sub: '영구 무료 · 100% 브라우저 로컬 진단',
       plan_f_1: '100% 브라우저 CSV 마진 & EU Omnibus 진단',
       plan_f_2: '환율 변동성 버퍼 & 손익분기 판매가 계산',
       plan_f_3: '원클릭 30일 최저가 정가 제한 & Shopify CSV 내보내기',
@@ -282,7 +286,7 @@
       plan_s_2: '랜디드 원가 & 환율 버퍼 규칙 15개',
       plan_s_3: '공급사 CSV Diff, 수동 가격 조정 & 30일 Omnibus 감시',
       plan_s_4: '30일 검증된 원클릭 롤백 스냅샷',
-      plan_s_cta: '인터랙티브 샌드박스 체험',
+      plan_s_cta: '인터랙티브 데모 체험',
       plan_a_1: '일괄 가격 조정당 최대 2,500개 옵션',
       plan_a_2: '랜디드 원가 & 환율 버퍼 규칙 50개',
       plan_a_3: '환율·마진 하한 자동 가격 조정 스케줄',
@@ -294,13 +298,15 @@
       plan_m_4: '90일 롤백 히스토리 & 30일 Omnibus 이력',
       plan_m_cta: 'Multi-Market 데모 보기',
       footer_audit: '무료 CSV 진단',
-      footer_demo: '임베디드 앱 샌드박스',
+      footer_demo: '임베디드 앱 데모',
+      footer_privacy: '개인정보 처리방침',
       // Dynamic strings
       all_vendors: '전체 공급사',
       status_loss: '적자',
       status_below_floor: '하한 미달',
       status_healthy: '정상',
       keep_label: '유지',
+      impossible_label: '계산 불가',
       break_even_label: '손익분기',
       was_label: '정가',
       low30d_label: '30일 최저',
@@ -315,6 +321,7 @@
       csv_err_cols: '필수 컬럼을 찾을 수 없습니다. Shopify 컬럼("Variant Price", "Cost per item") 또는 "price", "cost" 헤더를 포함해 주세요.',
       csv_err_rows: '"{file}"에서 유효한 숫자 Price/Cost 행을 찾지 못했습니다.',
       csv_loaded: '"{file}" 로드 완료: {count}개 SKU 로컬 파싱 (서버 업로드 0바이트)',
+      csv_loaded_skipped: '"{file}" 로드 완료: {count}개 SKU 로컬 파싱 (유효하지 않은 {skipped}행 제외 · 서버 업로드 0바이트)',
       badge_sample: 'Shopify 다중 옵션 표준 형식 (8개 컬럼)',
       badge_preserved: '업로드된 원본 {count}개 컬럼 전체 보존',
       per_month_suffix: '/월',
@@ -324,13 +331,33 @@
     }
   };
 
-  let activeLang = 'en';
-  try {
-    const saved = localStorage.getItem(LANG_STORAGE_KEY);
-    if (saved === 'ko' || saved === 'en') activeLang = saved;
-  } catch (_) {
-    activeLang = 'en';
+  function detectInitialLang() {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const q = (params.get('lang') || params.get('locale') || '').toLowerCase();
+      if (q.startsWith('ko')) return 'ko';
+      if (q.startsWith('en')) return 'en';
+    } catch (_) {
+      // Ignore URL errors
+    }
+    try {
+      const saved =
+        localStorage.getItem(LANG_STORAGE_KEY) ||
+        localStorage.getItem(LEGACY_LANG_STORAGE_KEY);
+      if (saved === 'ko' || saved === 'en') return saved;
+    } catch (_) {
+      // Ignore storage errors
+    }
+    const navLangs = Array.isArray(navigator.languages) && navigator.languages.length > 0
+      ? navigator.languages
+      : [navigator.language || ''];
+    for (const loc of navLangs) {
+      if (String(loc).toLowerCase().startsWith('ko')) return 'ko';
+    }
+    return 'en';
   }
+
+  let activeLang = detectInitialLang();
 
   let dataset = SAMPLE_SKUS.slice();
   let uploadedCsv = null;
@@ -385,7 +412,9 @@
     if (!Number.isFinite(landedCost) || landedCost < 0 || !Number.isFinite(denom) || denom <= 0.01) {
       return null;
     }
-    const raw = (landedCost + Math.max(0, feeFixed)) / denom;
+    const fixed = Math.max(0, feeFixed);
+    if (landedCost === 0 && fixed === 0) return 0;
+    const raw = (landedCost + fixed) / denom;
     return Number.isFinite(raw) && raw > 0 ? roundMoney(raw) : null;
   }
 
@@ -487,10 +516,17 @@
     const statusEl = $('dataset-status');
     const badgeEl = $('export-preserve-badge');
     if (uploadedCsv) {
-      statusEl.textContent = t('csv_loaded', {
-        file: uploadedCsv.filename,
-        count: dataset.length
-      });
+      statusEl.textContent =
+        uploadedCsv.skippedCount > 0
+          ? t('csv_loaded_skipped', {
+              file: uploadedCsv.filename,
+              count: dataset.length,
+              skipped: uploadedCsv.skippedCount
+            })
+          : t('csv_loaded', {
+              file: uploadedCsv.filename,
+              count: dataset.length
+            });
       if (uploadedCsv.isShopifyFormat) {
         badgeEl.textContent = t('badge_preserved', { count: uploadedCsv.headers.length });
       } else {
@@ -613,19 +649,28 @@
       const status = marginPct < 0 ? 'loss' : marginPct < c.floorPct ? 'below_floor' : 'healthy';
       const breakEvenPrice = computeBreakEvenPrice(landedCost, c.feePct, c.feeFixed);
       const solved = solveSafePrice(landedCost, c.floorPct, c.feePct, c.feeFixed, c.rounding);
+      const mathImpossible = solved === null;
       const safePrice = solved !== null && status !== 'healthy' && solved > item.price ? solved : null;
       const delta = safePrice !== null ? roundMoney(safePrice - item.price) : null;
       const effectivePrice = safePrice !== null ? safePrice : item.price;
 
       const omnibus = computeOmnibus(item.price, item.compareAt, item.lowest30d, effectivePrice);
-      const exportedCompareAt =
+      const rawCompareAt =
         clampOmnibusActive && omnibus.omnibusViolation ? omnibus.omnibusSafeCompareAt : item.compareAt;
+      const exportedCompareAt =
+        rawCompareAt !== null && rawCompareAt !== undefined && rawCompareAt <= effectivePrice + 0.005
+          ? null
+          : rawCompareAt;
 
       const currentUnitProfit = netRevenue - landedCost;
       const targetUnitProfit = safePrice !== null
         ? (safePrice * (1 - c.feePct / 100) - c.feeFixed) - landedCost
         : currentUnitProfit;
-      const monthlyBleed = status === 'healthy' ? 0 : roundMoney(Math.max(0, (targetUnitProfit - currentUnitProfit) * c.units));
+      const operatingLossBleed = currentUnitProfit < 0 ? -currentUnitProfit * c.units : 0;
+      const monthlyBleed =
+        status === 'healthy'
+          ? 0
+          : roundMoney(Math.max(operatingLossBleed, (targetUnitProfit - currentUnitProfit) * c.units));
       const protectedProfit = safePrice !== null ? roundMoney(Math.max(0, (targetUnitProfit - currentUnitProfit) * c.units)) : 0;
 
       return {
@@ -635,6 +680,7 @@
         breakEvenPrice,
         marginPct,
         safePrice,
+        mathImpossible,
         delta,
         status,
         monthlyBleed,
@@ -784,7 +830,13 @@
           '<td class="num mono">' + formatMoney(r.price) + priceSub + '</td>' +
           '<td class="num mono">' + formatMoney(r.landedCost) + landedSub + '</td>' +
           '<td class="num mono ' + marginClass + '">' + r.marginPct.toFixed(1) + '%</td>' +
-          '<td class="num mono">' + (r.safePrice !== null ? formatMoney(r.safePrice) : keepLabel) + '</td>' +
+          '<td class="num mono">' +
+            (r.safePrice !== null
+              ? formatMoney(r.safePrice)
+              : r.mathImpossible
+                ? '<span class="val-loss">' + escapeHtml(t('impossible_label')) + '</span>'
+                : keepLabel) +
+          '</td>' +
           '<td class="num mono">' + deltaStr + '</td>' +
           '<td><div class="status-stack"><span class="status-badge status-' + r.status + '">' +
           escapeHtml(statusLabel(r.status)) +
@@ -800,9 +852,23 @@
     document.documentElement.lang = activeLang;
     try {
       localStorage.setItem(LANG_STORAGE_KEY, activeLang);
+      localStorage.setItem(LEGACY_LANG_STORAGE_KEY, activeLang);
     } catch (_) {
       // Ignore storage errors in restricted contexts
     }
+
+    document.querySelectorAll('a[href*="./demo"]').forEach((link) => {
+      const href = link.getAttribute('href');
+      if (!href) return;
+      try {
+        const u = new URL(href, window.location.href);
+        u.searchParams.set('lang', activeLang);
+        const relPath = href.split('?')[0];
+        link.setAttribute('href', relPath + '?' + u.searchParams.toString());
+      } catch (_) {
+        // Ignore malformed links
+      }
+    });
 
     document.querySelectorAll('.lang-btn[data-lang]').forEach((btn) => {
       const isCurrent = btn.dataset.lang === activeLang;
@@ -868,7 +934,7 @@
 
   function parseNumber(val) {
     if (val === null || val === undefined || val === '') return null;
-    const n = Number(String(val).replace(/[$,%\s€£¥]/g, '').replace(/,/g, ''));
+    const n = Number(String(val).replace(/[$,%\s€£¥₩]/g, '').replace(/,/g, ''));
     return Number.isFinite(n) ? n : null;
   }
 
@@ -896,7 +962,17 @@
     const skuIdx = find(['variantsku', 'sku', 'itemsku', 'code']);
     const priceIdx = find(['variantprice', 'price', 'retailprice', 'sellingprice']);
     const compareIdx = find(['variantcompareatprice', 'compareatprice', 'msrp']);
-    const lowest30dIdx = find(['30dlowestprice', 'lowestprice30d', 'priorlowestprice', 'omnibuslowestprice', 'lowest30d', 'minprice30d']);
+    const lowest30dIdx = find([
+      '30dlowestprice',
+      'lowest30dprice',
+      'min30dprice',
+      'lowestprice30d',
+      'lowestprice30days',
+      'priorlowestprice',
+      'omnibuslowestprice',
+      'lowest30d',
+      'minprice30d'
+    ]);
     const costIdx = find(['costperitem', 'cost', 'unitcost', 'suppliercost', 'cogs']);
     const vendorIdx = find(['vendor', 'supplier', 'brand']);
     const typeIdx = find(['type', 'producttype', 'category']);
@@ -908,6 +984,7 @@
     }
 
     const parsed = [];
+    let skippedCount = 0;
     let lastTitle = '';
     let lastHandle = '';
     let lastVendor = '';
@@ -926,7 +1003,10 @@
 
       const price = parseNumber(cols[priceIdx]);
       const cost = parseNumber(cols[costIdx]);
-      if (price === null || cost === null || price < 0 || cost < 0) continue;
+      if (price === null || cost === null || price < 0 || cost < 0) {
+        skippedCount++;
+        continue;
+      }
 
       const sku = (skuIdx >= 0 && cols[skuIdx]) ? cols[skuIdx] : 'SKU-' + String(i + 1).padStart(3, '0');
       const compareAt = compareIdx >= 0 ? parseNumber(cols[compareIdx]) : null;
@@ -961,6 +1041,7 @@
       priceIdx,
       compareIdx,
       costIdx,
+      skippedCount,
       isShopifyFormat: handleIdx >= 0
     };
     clampOmnibusActive = false;
@@ -971,8 +1052,11 @@
   }
 
   function csvEscape(v) {
-    const s = v === null || v === undefined ? '' : String(v);
-    return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+    let s = v === null || v === undefined ? '' : String(v);
+    if (/^[=+\-@\t\r]/.test(s) && !/^-?\d+(\.\d+)?$/.test(s)) {
+      s = "'" + s;
+    }
+    return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
   }
 
   function downloadCsv(filename, headers, rows) {
@@ -1104,20 +1188,24 @@
   $('btn-export-shopify').addEventListener('click', () => {
     const updateCost = Boolean($('ctrl-export-cost').checked);
     if (uploadedCsv && uploadedCsv.isShopifyFormat) {
-      const clonedRows = uploadedCsv.rawRows.map((row) => row.slice());
+      const validRows = [];
       for (const r of lastAudit) {
-        if (typeof r.rawRowIdx !== 'number' || !clonedRows[r.rawRowIdx]) continue;
-        const target = clonedRows[r.rawRowIdx];
+        if (typeof r.rawRowIdx !== 'number' || !uploadedCsv.rawRows[r.rawRowIdx]) continue;
+        const target = uploadedCsv.rawRows[r.rawRowIdx].slice();
         const nextPrice = r.safePrice !== null ? r.safePrice : r.price;
         target[uploadedCsv.priceIdx] = nextPrice.toFixed(2);
-        if (clampOmnibusActive && uploadedCsv.compareIdx >= 0 && r.omnibusViolation) {
-          target[uploadedCsv.compareIdx] = r.exportedCompareAt !== null ? r.exportedCompareAt.toFixed(2) : '';
+        if (uploadedCsv.compareIdx >= 0 && r.exportedCompareAt !== r.compareAt) {
+          target[uploadedCsv.compareIdx] =
+            r.exportedCompareAt !== null && r.exportedCompareAt !== undefined
+              ? r.exportedCompareAt.toFixed(2)
+              : '';
         }
         if (updateCost && uploadedCsv.costIdx >= 0) {
           target[uploadedCsv.costIdx] = r.landedCost.toFixed(2);
         }
+        validRows.push(target);
       }
-      downloadCsv('inkbevel-margin-price-update.csv', uploadedCsv.headers, clonedRows);
+      downloadCsv('inkbevel-margin-price-update.csv', uploadedCsv.headers, validRows);
       return;
     }
 

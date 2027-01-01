@@ -84,13 +84,24 @@ resource "google_service_account" "runtime" {
   ]
 }
 
+resource "google_service_account" "scheduler" {
+  project      = var.project_id
+  account_id   = "${var.service_name}-sched"
+  display_name = "Inkbevel Margin Cloud Scheduler Invoker"
+
+  depends_on = [
+    terraform_data.personal_account_guard,
+    google_project_service.apis["iam.googleapis.com"],
+  ]
+}
+
 resource "google_firestore_database" "default" {
   project                 = var.project_id
   name                    = "(default)"
   location_id             = var.region
   type                    = "FIRESTORE_NATIVE"
   concurrency_mode        = "OPTIMISTIC"
-  delete_protection_state = "DELETE_PROTECTION_DISABLED"
+  delete_protection_state = var.firestore_delete_protection ? "DELETE_PROTECTION_ENABLED" : "DELETE_PROTECTION_DISABLED"
 
   depends_on = [
     terraform_data.personal_account_guard,
@@ -213,6 +224,11 @@ resource "google_cloud_run_v2_service" "app" {
       }
 
       env {
+        name  = "CRON_SERVICE_ACCOUNT_EMAIL"
+        value = google_service_account.scheduler.email
+      }
+
+      env {
         name = "SHOPIFY_API_SECRET"
         value_source {
           secret_key_ref {
@@ -250,6 +266,14 @@ resource "google_cloud_run_v2_service_iam_member" "public_invoker" {
   member   = "allUsers"
 }
 
+resource "google_cloud_run_v2_service_iam_member" "scheduler_invoker" {
+  project  = var.project_id
+  location = var.region
+  name     = google_cloud_run_v2_service.app.name
+  role     = "roles/run.invoker"
+  member   = "serviceAccount:${google_service_account.scheduler.email}"
+}
+
 resource "google_cloud_scheduler_job" "margin_tick" {
   project          = var.project_id
   region           = var.region
@@ -262,8 +286,9 @@ resource "google_cloud_scheduler_job" "margin_tick" {
   http_target {
     http_method = "POST"
     uri         = "${google_cloud_run_v2_service.app.uri}/api/cron/tick"
-    headers = {
-      "X-Cron-Secret" = var.cron_secret
+    oidc_token {
+      service_account_email = google_service_account.scheduler.email
+      audience              = google_cloud_run_v2_service.app.uri
     }
   }
 

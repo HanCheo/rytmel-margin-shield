@@ -232,7 +232,10 @@ export async function ensureShopSessionViaTokenExchange(
     const doubleCheck = await store.getShop(shop);
     if (doubleCheck) return;
     const token = await exchangeSessionTokenForOfflineAccessToken(shop, sessionToken);
-    const activePlan = await fetchActiveSubscriptionPlan(shop, token.accessToken).catch(() => 'free' as PlanKey);
+    const activeSub = await fetchActiveSubscription(shop, token.accessToken).catch(() => ({
+      plan: 'free' as PlanKey,
+      subscriptionId: null,
+    }));
     await store.upsertShop({
       shop,
       accessToken: token.accessToken,
@@ -240,8 +243,8 @@ export async function ensureShopSessionViaTokenExchange(
       refreshToken: token.refreshToken,
       tokenExpiresAt: token.tokenExpiresAt,
       refreshTokenExpiresAt: token.refreshTokenExpiresAt,
-      plan: activePlan,
-      subscriptionId: null,
+      plan: activeSub.plan,
+      subscriptionId: activeSub.subscriptionId,
       updatedAt: new Date().toISOString(),
     });
   })().finally(() => {
@@ -308,10 +311,21 @@ export async function getValidAccessToken(
 
 interface GraphqlResponse<T> {
   data?: T;
-  errors?: Array<{ message: string }>;
+  errors?: Array<{ message: string; extensions?: { code?: string } }>;
   extensions?: {
     cost?: { throttleStatus?: { currentlyAvailable: number; restoreRate: number } };
   };
+}
+
+const SHOPIFY_GRAPHQL_TIMEOUT_MS = 15_000;
+const SHOPIFY_GRAPHQL_MAX_RETRIES = 3;
+
+function computeBackoffMs(attempt: number, retryAfterHeader?: string | null): number {
+  const retrySec = retryAfterHeader ? Number(retryAfterHeader) : NaN;
+  if (Number.isFinite(retrySec) && retrySec > 0) {
+    return Math.min(8000, Math.max(1000, retrySec * 1000));
+  }
+  return Math.min(8000, 1000 * 2 ** attempt);
 }
 
 export async function shopifyGraphql<T>(
@@ -321,18 +335,34 @@ export async function shopifyGraphql<T>(
   variables: Record<string, unknown> = {},
   attempt = 0,
 ): Promise<T> {
-  const res = await fetch(`https://${shop}/admin/api/${SHOPIFY_API_VERSION}/graphql.json`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'X-Shopify-Access-Token': accessToken,
-    },
-    body: JSON.stringify({ query, variables }),
-  });
+  let res: Response;
+  try {
+    res = await fetch(`https://${shop}/admin/api/${SHOPIFY_API_VERSION}/graphql.json`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Shopify-Access-Token': accessToken,
+      },
+      body: JSON.stringify({ query, variables }),
+      signal: AbortSignal.timeout(SHOPIFY_GRAPHQL_TIMEOUT_MS),
+    });
+  } catch (err) {
+    if (attempt < SHOPIFY_GRAPHQL_MAX_RETRIES) {
+      await new Promise((r) => setTimeout(r, computeBackoffMs(attempt)));
+      return shopifyGraphql<T>(shop, accessToken, query, variables, attempt + 1);
+    }
+    throw err;
+  }
 
-  if (res.status === 429 && attempt < 4) {
-    const retrySec = Number(res.headers.get('Retry-After') ?? '2');
-    await new Promise((r) => setTimeout(r, Math.max(1000, retrySec * 1000)));
+  const retryableStatus =
+    res.status === 429 ||
+    res.status === 500 ||
+    res.status === 502 ||
+    res.status === 503 ||
+    res.status === 504;
+  if (retryableStatus && attempt < SHOPIFY_GRAPHQL_MAX_RETRIES) {
+    const delayMs = computeBackoffMs(attempt, res.headers.get('Retry-After'));
+    await new Promise((r) => setTimeout(r, delayMs));
     return shopifyGraphql<T>(shop, accessToken, query, variables, attempt + 1);
   }
   if (!res.ok) {
@@ -340,6 +370,13 @@ export async function shopifyGraphql<T>(
   }
   const body = (await res.json()) as GraphqlResponse<T>;
   if (body.errors?.length) {
+    const isThrottled = body.errors.some(
+      (e) => e.extensions?.code === 'THROTTLED' || /throttled/i.test(e.message),
+    );
+    if (isThrottled && attempt < SHOPIFY_GRAPHQL_MAX_RETRIES) {
+      await new Promise((r) => setTimeout(r, computeBackoffMs(attempt)));
+      return shopifyGraphql<T>(shop, accessToken, query, variables, attempt + 1);
+    }
     throw new Error(body.errors.map((e) => e.message).join('; '));
   }
   const avail = body.extensions?.cost?.throttleStatus?.currentlyAvailable;
@@ -473,6 +510,83 @@ export async function fetchShopifyCatalog(
   } while (cursor);
 
   return results;
+}
+
+/**
+ * Fetches authoritative variant pricing, compare-at, and unit cost by GIDs in 100-ID chunks.
+ */
+export async function fetchShopifyVariantsByIds(
+  shop: string,
+  accessToken: string,
+  variantIds: string[],
+): Promise<Map<string, CatalogVariant>> {
+  const uniqueIds = Array.from(new Set(variantIds.filter(Boolean)));
+  const result = new Map<string, CatalogVariant>();
+  if (uniqueIds.length === 0) return result;
+
+  const query = `
+    query FetchVariantsByIds($ids: [ID!]!) {
+      nodes(ids: $ids) {
+        ... on ProductVariant {
+          id
+          title
+          sku
+          price
+          compareAtPrice
+          inventoryItem {
+            id
+            unitCost { amount }
+          }
+          product {
+            id
+            title
+            handle
+            vendor
+            productType
+            tags
+          }
+        }
+      }
+    }
+  `;
+
+  type NodeRow = RawVariantNode & {
+    product?: {
+      id: string;
+      title: string;
+      handle: string;
+      vendor: string;
+      productType: string;
+      tags: string[];
+    } | null;
+  };
+
+  for (let i = 0; i < uniqueIds.length; i += 100) {
+    const chunk = uniqueIds.slice(i, i + 100);
+    const data = await shopifyGraphql<{ nodes: Array<NodeRow | null> }>(shop, accessToken, query, {
+      ids: chunk,
+    });
+    for (const node of data.nodes ?? []) {
+      if (!node || !node.id || !node.product) continue;
+      result.set(node.id, {
+        productId: node.product.id,
+        productTitle: node.product.title,
+        handle: node.product.handle,
+        vendor: node.product.vendor || '',
+        productType: node.product.productType || '',
+        tags: node.product.tags ?? [],
+        variantId: node.id,
+        variantTitle: node.title || 'Default Title',
+        sku: node.sku || '',
+        inventoryItemId: node.inventoryItem?.id ?? '',
+        price: Number(node.price) || 0,
+        compareAtPrice: node.compareAtPrice ? Number(node.compareAtPrice) : null,
+        unitCost: Number(node.inventoryItem?.unitCost?.amount ?? 0) || 0,
+      });
+    }
+  }
+
+  return result;
 }
 
 export interface VariantPriceUpdate {
@@ -669,40 +783,48 @@ export async function createShopifySubscription(
   };
 }
 
-export async function fetchActiveSubscriptionPlan(
+export async function fetchActiveSubscription(
   shop: string,
   accessToken: string,
-): Promise<PlanKey> {
+): Promise<{ plan: PlanKey; subscriptionId: string | null }> {
   const query = `
     query ActiveSubscriptions {
       currentAppInstallation {
-        activeSubscriptions { name status }
+        activeSubscriptions { id name status }
       }
     }
   `;
   const data = await shopifyGraphql<{
     currentAppInstallation: {
-      activeSubscriptions: Array<{ name: string; status?: string }>;
+      activeSubscriptions: Array<{ id: string; name: string; status?: string }>;
     } | null;
   }>(shop, accessToken, query);
 
   const active = (data.currentAppInstallation?.activeSubscriptions ?? []).filter(
     (s) => !s.status || s.status === 'ACTIVE',
   );
-  if (active.some((s) => s.name === PLAN_LIMITS.multimarket.name || s.name.includes('Multi-Market'))) {
-    return 'multimarket';
-  }
-  if (active.some((s) => s.name === PLAN_LIMITS.automation.name || s.name.includes('Automation'))) {
-    return 'automation';
-  }
-  if (
-    active.some(
-      (s) =>
-        s.name === PLAN_LIMITS.shield.name ||
-        s.name.includes('Shield'),
-    )
-  ) {
-    return 'shield';
-  }
-  return 'free';
+  const mm = active.find(
+    (s) => s.name === PLAN_LIMITS.multimarket.name || s.name.includes('Multi-Market'),
+  );
+  if (mm) return { plan: 'multimarket', subscriptionId: mm.id };
+
+  const auto = active.find(
+    (s) => s.name === PLAN_LIMITS.automation.name || s.name.includes('Automation'),
+  );
+  if (auto) return { plan: 'automation', subscriptionId: auto.id };
+
+  const shield = active.find(
+    (s) => s.name === PLAN_LIMITS.shield.name || s.name.includes('Shield'),
+  );
+  if (shield) return { plan: 'shield', subscriptionId: shield.id };
+
+  return { plan: 'free', subscriptionId: null };
+}
+
+export async function fetchActiveSubscriptionPlan(
+  shop: string,
+  accessToken: string,
+): Promise<PlanKey> {
+  const sub = await fetchActiveSubscription(shop, accessToken);
+  return sub.plan;
 }

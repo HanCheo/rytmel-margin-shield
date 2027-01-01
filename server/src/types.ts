@@ -105,6 +105,7 @@ export interface MarginEvaluation {
   recommendedPrice: number | null;
   priceDelta: number | null;
   status: MarginStatus;
+  mathImpossible: boolean;
   lowestPrice30d: number | null;
   omnibusViolation: boolean;
   omnibusExcessDelta: number;
@@ -117,7 +118,7 @@ export interface MarginEvaluation {
 export interface SupplierCsvRow {
   sku: string;
   cost: number;
-  currency: string;
+  currency: string | null;
   dutyPct: number | null;
   freightFixed: number | null;
   freightPct: number | null;
@@ -130,6 +131,7 @@ export interface SupplierDiffItem {
   productId: string | null;
   inventoryItemId: string | null;
   productTitle: string;
+  supplierCurrency: string;
   currentPrice: number | null;
   compareAtPrice: number | null;
   priorUnitCost: number | null;

@@ -92,14 +92,14 @@ export function computeOmnibusCompliance(
     effectiveNextPrice !== undefined && effectiveNextPrice !== null && Number.isFinite(effectiveNextPrice)
       ? effectiveNextPrice
       : currentPrice;
-  const showsDiscount = compareAtPrice > currentPrice + 0.001;
-  const exceeds30d = compareAtPrice > lowestPrice30d + 0.001;
+  const showsDiscount = compareAtPrice > currentPrice + 0.005;
+  const exceeds30d = compareAtPrice > lowestPrice30d + 0.005;
   const omnibusViolation = showsDiscount && exceeds30d;
   const omnibusExcessDelta = omnibusViolation ? roundMoney(compareAtPrice - lowestPrice30d) : 0;
 
   let omnibusSafeCompareAt: number | null = compareAtPrice;
   if (omnibusViolation) {
-    omnibusSafeCompareAt = lowestPrice30d > sellingPrice + 0.001 ? roundMoney(lowestPrice30d) : null;
+    omnibusSafeCompareAt = lowestPrice30d > sellingPrice + 0.005 ? roundMoney(lowestPrice30d) : null;
   }
 
   return {
@@ -186,9 +186,10 @@ export function evaluateVariantMargin(
     ),
   );
   const breakEvenPrice = computeBreakEvenPrice(landedCost, paymentFeePct, paymentFeeFixed);
-  const netRevenue = roundMoney(variant.price * (1 - paymentFeePct / 100) - paymentFeeFixed);
+  const rawNetRevenue = variant.price * (1 - paymentFeePct / 100) - paymentFeeFixed;
+  const netRevenue = roundMoney(rawNetRevenue);
   const netMarginPct =
-    variant.price > 0 ? roundMoney(((netRevenue - landedCost) / variant.price) * 100) : -100;
+    variant.price > 0 ? roundMoney(((rawNetRevenue - landedCost) / variant.price) * 100) : -100;
 
   let status: MarginStatus = 'healthy';
   if (netMarginPct < 0) status = 'loss';
@@ -201,6 +202,7 @@ export function evaluateVariantMargin(
     paymentFeeFixed,
     rounding,
   );
+  const mathImpossible = solved === null;
   const recommendedPrice =
     solved !== null && status !== 'healthy' && solved > variant.price ? solved : null;
   const priceDelta =
@@ -220,15 +222,18 @@ export function evaluateVariantMargin(
   );
 
   const monthlyUnits = Math.max(1, variant.monthlyUnits ?? 45);
-  const currentUnitProfit = netRevenue - landedCost;
+  const currentUnitProfit = rawNetRevenue - landedCost;
   const targetUnitProfit =
     recommendedPrice !== null
       ? recommendedPrice * (1 - paymentFeePct / 100) - paymentFeeFixed - landedCost
       : currentUnitProfit;
+  const operatingLossBleed = currentUnitProfit < 0 ? -currentUnitProfit * monthlyUnits : 0;
   const monthlyBleed =
     status === 'healthy'
       ? 0
-      : roundMoney(Math.max(0, (targetUnitProfit - currentUnitProfit) * monthlyUnits));
+      : roundMoney(
+          Math.max(operatingLossBleed, (targetUnitProfit - currentUnitProfit) * monthlyUnits),
+        );
   const projectedMonthlyProfitGain =
     recommendedPrice !== null
       ? roundMoney(Math.max(0, (targetUnitProfit - currentUnitProfit) * monthlyUnits))
@@ -252,6 +257,7 @@ export function evaluateVariantMargin(
     targetFloorPct,
     recommendedPrice,
     priceDelta,
+    mathImpossible,
     status,
     lowestPrice30d,
     omnibusViolation: omnibus.omnibusViolation,
@@ -305,7 +311,7 @@ export function parseCsvMatrix(text: string): string[][] {
 }
 
 export function parseSupplierCsv(text: string): {
-  rows: Array<{ sku: string; nextUnitCost: number }>;
+  rows: Array<{ sku: string; nextUnitCost: number; currency: string | null }>;
   errors: string[];
 } {
   const matrix = parseCsvMatrix(text);
@@ -319,6 +325,9 @@ export function parseSupplierCsv(text: string): {
   const costIdx = headers.findIndex((h) =>
     ['cost', 'unitcost', 'costperitem', 'newcost', 'suppliercost', 'cogs'].includes(h),
   );
+  const currIdx = headers.findIndex((h) =>
+    ['currency', 'suppliercurrency', 'curr', 'fxcurrency'].includes(h),
+  );
 
   if (skuIdx === -1 || costIdx === -1) {
     return {
@@ -327,14 +336,16 @@ export function parseSupplierCsv(text: string): {
     };
   }
 
-  const rows: Array<{ sku: string; nextUnitCost: number }> = [];
+  const rows: Array<{ sku: string; nextUnitCost: number; currency: string | null }> = [];
   const errors: string[] = [];
 
   for (let i = 1; i < matrix.length; i++) {
     const cols = matrix[i];
     const sku = (cols[skuIdx] ?? '').trim();
-    const rawCost = (cols[costIdx] ?? '').replace(/[$,%\s€£¥]/g, '').replace(/,/g, '');
+    const rawCost = (cols[costIdx] ?? '').replace(/[$,%\s€£¥₩]/g, '').replace(/,/g, '');
     const cost = Number(rawCost);
+    const rawCurrency = currIdx >= 0 ? (cols[currIdx] ?? '').trim().toUpperCase() : '';
+    const currency = rawCurrency && /^[A-Z]{3}$/.test(rawCurrency) ? rawCurrency : null;
     if (!sku) {
       errors.push(`Row ${i + 1}: missing SKU.`);
       continue;
@@ -343,7 +354,7 @@ export function parseSupplierCsv(text: string): {
       errors.push(`Row ${i + 1} (${sku}): invalid numeric cost "${cols[costIdx] ?? ''}".`);
       continue;
     }
-    rows.push({ sku, nextUnitCost: roundMoney(cost) });
+    rows.push({ sku, nextUnitCost: roundMoney(cost), currency });
   }
 
   return { rows, errors };

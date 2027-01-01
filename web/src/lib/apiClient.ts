@@ -101,6 +101,7 @@ export async function fetchAudit(shock: ShockParams): Promise<AuditResponse> {
   let lossSkus = 0;
   let belowFloorSkus = 0;
   let healthySkus = 0;
+  let mathImpossibleSkus = 0;
   let omnibusViolations = 0;
   let monthlyBleed = 0;
   let protectedMonthlyProfit = 0;
@@ -110,6 +111,7 @@ export async function fetchAudit(shock: ShockParams): Promise<AuditResponse> {
     if (e.status === 'loss') lossSkus++;
     else if (e.status === 'below_floor') belowFloorSkus++;
     else healthySkus++;
+    if (e.mathImpossible) mathImpossibleSkus++;
     if (e.omnibusViolation) omnibusViolations++;
     monthlyBleed += e.monthlyBleed;
     protectedMonthlyProfit += e.projectedMonthlyProfitGain;
@@ -129,6 +131,7 @@ export async function fetchAudit(shock: ShockParams): Promise<AuditResponse> {
       lossSkus,
       belowFloorSkus,
       healthySkus,
+      mathImpossibleSkus,
       omnibusViolations,
       monthlyBleed: roundMoney(monthlyBleed),
       protectedMonthlyProfit: roundMoney(protectedMonthlyProfit),
@@ -206,6 +209,7 @@ export async function previewSupplierCsv(csvText: string): Promise<SupplierDiffR
         productId: null,
         inventoryItemId: null,
         productTitle: 'Unmatched SKU',
+        supplierCurrency: row.currency ?? 'USD',
         currentPrice: null,
         compareAtPrice: null,
         priorUnitCost: null,
@@ -222,7 +226,19 @@ export async function previewSupplierCsv(csvText: string): Promise<SupplierDiffR
 
     matchedCount++;
     const before = evaluateVariantMargin(variant, demoRules, fx);
-    const after = evaluateVariantMargin({ ...variant, unitCost: row.nextUnitCost }, demoRules, fx);
+    const effectiveRules =
+      row.currency && row.currency !== before.supplierCurrency
+        ? demoRules.map((r) =>
+            r.id === before.appliedRuleId
+              ? { ...r, supplierCurrency: row.currency!, fxRateOverride: null }
+              : r,
+          )
+        : demoRules;
+    const after = evaluateVariantMargin(
+      { ...variant, unitCost: row.nextUnitCost },
+      effectiveRules,
+      fx,
+    );
     items.push({
       sku: variant.sku,
       matched: true,
@@ -230,6 +246,7 @@ export async function previewSupplierCsv(csvText: string): Promise<SupplierDiffR
       productId: variant.productId,
       inventoryItemId: variant.inventoryItemId,
       productTitle: variant.productTitle,
+      supplierCurrency: after.supplierCurrency,
       currentPrice: variant.price,
       compareAtPrice: variant.compareAtPrice,
       priorUnitCost: variant.unitCost,
@@ -263,7 +280,7 @@ export async function applyReprice(params: {
   const limit = PLAN_LIMITS[demoPlan].maxVariantsPerJob;
   if (limit <= 0) {
     throw new Error(
-      'Free Audit is preview-only with zero server storage. Upgrade to Shield ($49/mo) to apply live Shopify price updates with 1-click rollback.',
+      'Free Audit is preview-only with zero catalog storage. Upgrade to Shield ($49/mo) to apply live Shopify price updates with 1-click rollback.',
     );
   }
   if (params.proposals.length > limit) {
@@ -276,13 +293,17 @@ export async function applyReprice(params: {
     const priorPrice = v ? v.price : p.priorPrice;
     const priorCompareAtPrice = v ? v.compareAtPrice : p.priorCompareAtPrice;
     const priorUnitCost = v ? v.unitCost : p.priorUnitCost;
+    const normalizedCompareAt =
+      p.nextCompareAtPrice !== null && p.nextCompareAtPrice <= p.nextPrice + 0.005
+        ? null
+        : p.nextCompareAtPrice;
 
     if (v) {
       v.price = p.nextPrice;
-      v.compareAtPrice = p.nextCompareAtPrice;
+      v.compareAtPrice = normalizedCompareAt;
       if (v.lowestPrice30d === undefined || v.lowestPrice30d === null) {
         v.lowestPrice30d = p.nextPrice;
-      } else if (p.nextPrice < priorPrice - 0.001) {
+      } else if (p.nextPrice < priorPrice - 0.005) {
         v.lowestPrice30d = Math.min(v.lowestPrice30d, p.nextPrice);
       }
       if (params.updateUnitCost) {
@@ -299,7 +320,7 @@ export async function applyReprice(params: {
       priorPrice,
       nextPrice: p.nextPrice,
       priorCompareAtPrice,
-      nextCompareAtPrice: p.nextCompareAtPrice,
+      nextCompareAtPrice: normalizedCompareAt,
       priorUnitCost,
       nextUnitCost: params.updateUnitCost ? p.nextUnitCost : priorUnitCost,
     };
@@ -382,7 +403,26 @@ export async function subscribePlan(
   return {
     confirmationUrl: null,
     plan: tier,
-    message: `Demo sandbox switched to ${PLAN_LIMITS[tier].name} (${interval === 'ANNUAL' ? 'Annual' : 'Monthly'}).`,
+    message: `Interactive demo switched to ${PLAN_LIMITS[tier].name} (${interval === 'ANNUAL' ? 'Annual' : 'Monthly'}).`,
+  };
+}
+
+export async function syncBilling(): Promise<{
+  plan: PlanKey;
+  subscriptionId: string | null;
+  limits: PlanLimits;
+}> {
+  if (!IS_STATIC_DEMO) {
+    return requestJson<{
+      plan: PlanKey;
+      subscriptionId: string | null;
+      limits: PlanLimits;
+    }>('/api/billing/sync', { method: 'POST' });
+  }
+  return {
+    plan: demoPlan,
+    subscriptionId: null,
+    limits: PLAN_LIMITS[demoPlan],
   };
 }
 

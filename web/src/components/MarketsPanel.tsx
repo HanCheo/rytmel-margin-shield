@@ -1,5 +1,6 @@
 import { Download, Globe, Lock } from 'lucide-react';
 import { useMemo, useState } from 'react';
+import { t, type Lang } from '../lib/i18n';
 import { applyRounding, roundMoney } from '../lib/landedCost';
 import type { CostRule, FxRates, MarginEvaluation, PlanLimits, RoundingMode } from '../types';
 
@@ -76,6 +77,7 @@ const FALLBACK_FX: Record<string, number> = {
 };
 
 interface MarketsPanelProps {
+  lang: Lang;
   evaluations: MarginEvaluation[];
   rules: CostRule[];
   fx: FxRates;
@@ -156,11 +158,15 @@ function solveLocalSafePrice(params: {
 }
 
 function csvEscape(v: string | number): string {
-  const s = String(v);
-  return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  let s = String(v);
+  if (/^[=+\-@\t\r]/.test(s) && !/^-?\d+(\.\d+)?$/.test(s)) {
+    s = "'" + s;
+  }
+  return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
 }
 
 export function MarketsPanel({
+  lang,
   evaluations,
   rules,
   fx,
@@ -206,7 +212,8 @@ export function MarketsPanel({
         const feePct = rule?.paymentFeePct ?? 2.9;
         const feeFixed = rule?.paymentFeeFixed ?? 0.3;
         const marketLandedUsd = roundMoney(
-          ev.landedCost + ev.baseUnitCost * ev.fxMultiplier * (m.dutySurchargePct / 100),
+          ev.landedCost +
+            ev.baseUnitCost * ev.fxMultiplier * (1 + ev.fxBufferPct / 100) * (m.dutySurchargePct / 100),
         );
         const currentLocal = applyMarketRounding(ev.variant.price * fxRate, 'none', m.decimals);
         const currentMargin = computeMarketMarginPct(
@@ -258,7 +265,11 @@ export function MarketsPanel({
         const feePct = rule?.paymentFeePct ?? 2.9;
         const feeFixed = rule?.paymentFeeFixed ?? 0.3;
         const marketLandedUsd = roundMoney(
-          ev.landedCost + ev.baseUnitCost * ev.fxMultiplier * (activeMarket.dutySurchargePct / 100),
+          ev.landedCost +
+            ev.baseUnitCost *
+              ev.fxMultiplier *
+              (1 + ev.fxBufferPct / 100) *
+              (activeMarket.dutySurchargePct / 100),
         );
         const marketLandedLocal =
           activeMarket.decimals === 0
@@ -289,9 +300,20 @@ export function MarketsPanel({
           decimals: activeMarket.decimals,
         });
 
+        const unsolvable = solvedLocal === null;
         const needsUpdate =
           currentMarginPct < ev.targetFloorPct && solvedLocal !== null && solvedLocal > currentLocal;
         const recommendedLocal = needsUpdate ? solvedLocal : currentLocal;
+        const rawCompareAtLocal =
+          ev.variant.compareAtPrice !== null
+            ? activeMarket.decimals === 0
+              ? Math.round(ev.variant.compareAtPrice * fxRate)
+              : roundMoney(ev.variant.compareAtPrice * fxRate)
+            : null;
+        const compareAtLocal =
+          rawCompareAtLocal !== null && rawCompareAtLocal > recommendedLocal + 0.005
+            ? rawCompareAtLocal
+            : null;
         const projectedMarginPct = computeMarketMarginPct(
           recommendedLocal / fxRate,
           marketLandedUsd,
@@ -312,7 +334,9 @@ export function MarketsPanel({
           currentLocal,
           currentMarginPct,
           recommendedLocal,
+          compareAtLocal,
           projectedMarginPct,
+          unsolvable,
           needsUpdate,
           status,
         };
@@ -321,20 +345,17 @@ export function MarketsPanel({
   }, [evaluations, activeMarket, ruleById, fx, search]);
 
   const activeFxRate = getFxRate(activeMarket.currency);
-  const mathImpossible = useMemo(() => {
-    return (1 - 0.35) / (1 + activeMarket.vatPct / 100) - 0.029 <= 0.01;
-  }, [activeMarket.vatPct]);
+  const mathImpossible = useMemo(() => rows.some((r) => r.unsolvable), [rows]);
 
   function handleExportCsv() {
     if (!limits.allowMultiMarket) return;
     const headers = [
       'Handle',
       'Title',
-      'Variant SKU',
-      'Market',
+      'SKU',
+      `Price / ${activeMarket.name}`,
+      `Compare At Price / ${activeMarket.name}`,
       'Currency',
-      'Current Local Price',
-      'Market Safe Price',
       'VAT / GST %',
       'Duty Surcharge %',
       'Projected Net Margin %',
@@ -346,10 +367,9 @@ export function MarketsPanel({
           r.ev.variant.handle,
           r.ev.variant.productTitle,
           r.ev.variant.sku,
-          activeMarket.code,
-          activeMarket.currency,
-          r.currentLocal.toFixed(activeMarket.decimals),
           r.recommendedLocal.toFixed(activeMarket.decimals),
+          r.compareAtLocal !== null ? r.compareAtLocal.toFixed(activeMarket.decimals) : '',
+          activeMarket.currency,
           activeMarket.vatPct.toFixed(1),
           activeMarket.dutySurchargePct.toFixed(1),
           r.projectedMarginPct.toFixed(1),
@@ -373,10 +393,8 @@ export function MarketsPanel({
     <section className="panel">
       <div className="panel-head">
         <div>
-          <h2>Multi-Market Margin Floors &amp; Local FX Pricing</h2>
-          <p className="panel-sub">
-            Preview VAT/GST-inclusive local prices and market duty surcharges across international Shopify Markets using daily exchange rates ({fx.date}).
-          </p>
+          <h2>{t(lang, 'markets_title')}</h2>
+          <p className="panel-sub">{t(lang, 'markets_sub', { date: fx.date })}</p>
         </div>
         <div className="toolbar-actions">
           <span className="chip">
@@ -390,7 +408,7 @@ export function MarketsPanel({
             onClick={handleExportCsv}
           >
             {limits.allowMultiMarket ? <Download size={14} /> : <Lock size={14} />}
-            Download {activeMarket.code} Price List CSV
+            {t(lang, 'btn_download_market_csv', { code: activeMarket.code })}
           </button>
         </div>
       </div>
@@ -399,9 +417,7 @@ export function MarketsPanel({
         <div className="market-gate-bar">
           <div className="market-gate-copy">
             <Lock size={15} />
-            <span>
-              Live Multi-Market preview is unlocked below. Exporting Shopify Markets Price List CSVs requires the <strong>Multi-Market ($129/mo)</strong> plan.
-            </span>
+            <span>{t(lang, 'markets_gate_text')}</span>
           </div>
           <div className="toolbar-actions">
             {mode === 'demo' && (
@@ -412,7 +428,7 @@ export function MarketsPanel({
                 onClick={() => void onSwitchToMultiMarket()}
               >
                 <Globe size={13} />
-                Switch Sandbox to Multi-Market
+                {t(lang, 'btn_switch_multimarket')}
               </button>
             )}
             <button
@@ -420,7 +436,7 @@ export function MarketsPanel({
               className="btn btn-secondary btn-sm"
               onClick={onOpenBilling}
             >
-              View Plans &amp; Billing
+              {t(lang, 'btn_view_billing')}
             </button>
           </div>
         </div>
@@ -429,6 +445,7 @@ export function MarketsPanel({
       <div className="market-strip" role="tablist" aria-label="Select Shopify Market">
         {marketSummaries.map(({ market, fxRate, needReprice, avgLiftPct }) => {
           const isActive = market.code === activeMarket.code;
+          const marketLabel = t(lang, `mkt_${market.code}` as 'mkt_US' | 'mkt_EU' | 'mkt_UK' | 'mkt_JP' | 'mkt_CA');
           return (
             <button
               key={market.code}
@@ -439,18 +456,20 @@ export function MarketsPanel({
               onClick={() => setActiveCode(market.code)}
             >
               <div className="market-tab-top">
-                <span className="market-tab-name">{market.name}</span>
+                <span className="market-tab-name">{marketLabel}</span>
                 <span className="market-tab-currency mono">{market.currency}</span>
               </div>
               <div className="market-tab-meta mono">
-                FX {fxRate.toFixed(market.decimals === 0 ? 1 : 3)} · VAT {market.vatPct}% · +{market.dutySurchargePct}% duty
+                FX {fxRate.toFixed(market.decimals === 0 ? 1 : 3)} · VAT {market.vatPct}% · +{market.dutySurchargePct}% {t(lang, 'duty_meta')}
               </div>
               <div className="market-tab-foot">
                 <span className={needReprice > 0 ? 'val-warn mono' : 'val-good mono'}>
-                  {needReprice} SKUs need lift
+                  {t(lang, 'market_need_lift', { count: needReprice })}
                 </span>
                 {needReprice > 0 && (
-                  <span className="sku-sub mono">avg +{avgLiftPct.toFixed(1)}%</span>
+                  <span className="sku-sub mono">
+                    {t(lang, 'market_avg_lift', { pct: avgLiftPct.toFixed(1) })}
+                  </span>
                 )}
               </div>
             </button>
@@ -460,7 +479,7 @@ export function MarketsPanel({
 
       <div className="controls-row" aria-label="Active market tax and rounding parameters">
         <div className="field">
-          <label htmlFor="mkt-vat">VAT / GST Included (%)</label>
+          <label htmlFor="mkt-vat">{t(lang, 'lbl_vat')}</label>
           <input
             id="mkt-vat"
             type="number"
@@ -474,7 +493,7 @@ export function MarketsPanel({
           />
         </div>
         <div className="field">
-          <label htmlFor="mkt-duty">Market Duty Surcharge (%)</label>
+          <label htmlFor="mkt-duty">{t(lang, 'lbl_duty_surcharge')}</label>
           <input
             id="mkt-duty"
             type="number"
@@ -488,24 +507,26 @@ export function MarketsPanel({
           />
         </div>
         <div className="field">
-          <label htmlFor="mkt-rounding">Local Rounding ({activeMarket.currency})</label>
+          <label htmlFor="mkt-rounding">
+            {t(lang, 'lbl_local_rounding', { currency: activeMarket.currency })}
+          </label>
           <select
             id="mkt-rounding"
             value={activeMarket.rounding}
             onChange={(e) => updateActiveMarket({ rounding: e.target.value as RoundingMode })}
           >
-            <option value=".99">{activeMarket.decimals === 0 ? 'Ends in 90 (e.g. ¥14,990)' : '.99'}</option>
-            <option value=".95">{activeMarket.decimals === 0 ? 'Nearest 50' : '.95'}</option>
-            <option value=".00">{activeMarket.decimals === 0 ? 'Nearest 100' : '.00'}</option>
-            <option value="none">Exact</option>
+            <option value=".99">{activeMarket.decimals === 0 ? t(lang, 'opt_jpy_99') : '.99'}</option>
+            <option value=".95">{activeMarket.decimals === 0 ? t(lang, 'opt_jpy_95') : '.95'}</option>
+            <option value=".00">{activeMarket.decimals === 0 ? t(lang, 'opt_jpy_00') : '.00'}</option>
+            <option value="none">{t(lang, 'opt_exact')}</option>
           </select>
         </div>
         <div className="field">
-          <label htmlFor="mkt-search">Filter SKUs</label>
+          <label htmlFor="mkt-search">{t(lang, 'lbl_filter_skus')}</label>
           <input
             id="mkt-search"
             type="search"
-            placeholder="SKU, product, vendor…"
+            placeholder={t(lang, 'ph_filter_skus')}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
@@ -514,9 +535,7 @@ export function MarketsPanel({
 
       {mathImpossible && (
         <div className="panel-body" style={{ paddingBottom: 0 }}>
-          <div className="banner banner-loss">
-            VAT/GST % plus payment fees leave too little room to reach the target margin floor. Lower VAT % or adjust rule floor.
-          </div>
+          <div className="banner banner-loss">{t(lang, 'markets_math_impossible')}</div>
         </div>
       )}
 
@@ -524,14 +543,14 @@ export function MarketsPanel({
         <table className="data-table">
           <thead>
             <tr>
-              <th>SKU &amp; Product</th>
-              <th className="num">Local Landed Cost</th>
-              <th className="num">Current Local Price</th>
-              <th className="num">Market Margin %</th>
-              <th className="num">Target Floor</th>
-              <th className="num">Market Safe Price</th>
-              <th className="num">New Margin %</th>
-              <th>Status</th>
+              <th>{t(lang, 'th_sku_product')}</th>
+              <th className="num">{t(lang, 'th_local_landed')}</th>
+              <th className="num">{t(lang, 'th_current_local')}</th>
+              <th className="num">{t(lang, 'th_market_margin')}</th>
+              <th className="num">{t(lang, 'th_target_floor')}</th>
+              <th className="num">{t(lang, 'th_market_safe')}</th>
+              <th className="num">{t(lang, 'th_new_margin')}</th>
+              <th>{t(lang, 'th_status')}</th>
             </tr>
           </thead>
           <tbody>
@@ -549,22 +568,35 @@ export function MarketsPanel({
                       <span className="mono">{r.ev.variant.sku}</span> · {r.ev.variant.productTitle}
                     </div>
                     <div className="sku-sub">
-                      {r.ev.variant.vendor} · {r.ev.variant.productType} · Base ${r.ev.variant.price.toFixed(2)} USD
+                      {r.ev.variant.vendor} · {r.ev.variant.productType} ·{' '}
+                      {t(lang, 'base_usd_meta', { price: r.ev.variant.price.toFixed(2) })}
                     </div>
                   </td>
                   <td className="num mono">{formatLocalPrice(r.marketLandedLocal, activeMarket)}</td>
                   <td className="num mono">{formatLocalPrice(r.currentLocal, activeMarket)}</td>
                   <td className={`num mono ${marginClass}`}>{r.currentMarginPct.toFixed(1)}%</td>
                   <td className="num mono">{r.ev.targetFloorPct.toFixed(0)}%</td>
-                  <td className={`num mono ${r.needsUpdate ? 'val-good' : ''}`}>
-                    {r.needsUpdate ? formatLocalPrice(r.recommendedLocal, activeMarket) : 'Keep'}
+                  <td className={`num mono ${r.unsolvable ? 'val-loss' : r.needsUpdate ? 'val-good' : ''}`}>
+                    {r.unsolvable
+                      ? t(lang, 'impossible_label')
+                      : r.needsUpdate
+                        ? formatLocalPrice(r.recommendedLocal, activeMarket)
+                        : t(lang, 'keep_label')}
                   </td>
                   <td className="num mono">
-                    {r.needsUpdate ? `${r.projectedMarginPct.toFixed(1)}%` : `${r.currentMarginPct.toFixed(1)}%`}
+                    {r.unsolvable
+                      ? '—'
+                      : r.needsUpdate
+                        ? `${r.projectedMarginPct.toFixed(1)}%`
+                        : `${r.currentMarginPct.toFixed(1)}%`}
                   </td>
                   <td>
                     <span className={`status-pill status-${r.status}`}>
-                      {r.status === 'loss' ? 'Loss' : r.status === 'below_floor' ? 'Below Floor' : 'Healthy'}
+                      {r.status === 'loss'
+                        ? t(lang, 'status_loss')
+                        : r.status === 'below_floor'
+                          ? t(lang, 'status_below_floor')
+                          : t(lang, 'status_healthy')}
                     </span>
                   </td>
                 </tr>
@@ -573,7 +605,7 @@ export function MarketsPanel({
             {rows.length === 0 && (
               <tr>
                 <td colSpan={8} className="empty-state">
-                  No SKUs match "{search}".
+                  {t(lang, 'markets_empty', { q: search })}
                 </td>
               </tr>
             )}

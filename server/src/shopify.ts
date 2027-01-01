@@ -695,7 +695,13 @@ export async function fetchActiveSubscriptionPlan(
   if (active.some((s) => s.name === PLAN_LIMITS.automation.name || s.name.includes('Automation'))) {
     return 'automation';
   }
-  if (active.some((s) => s.name === PLAN_LIMITS.shield.name || s.name.includes('Margin Shield'))) {
+  if (
+    active.some(
+      (s) =>
+        s.name === PLAN_LIMITS.shield.name ||
+        s.name.includes('Shield'),
+    )
+  ) {
     return 'shield';
   }
   return 'free';

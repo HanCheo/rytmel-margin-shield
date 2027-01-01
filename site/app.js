@@ -2,37 +2,43 @@
   'use strict';
 
   const SAMPLE_SKUS = [
-    { handle: 'arcstudio-anc-over-ear-headphones', title: 'ArcStudio ANC Over-Ear Headphones', sku: 'ARC-ANC-01', price: 129.99, compareAt: 149.99, cost: 86.0, vendor: 'Shenzhen Audio Labs', type: 'Electronics', currency: 'USD', baseDuty: 10 },
-    { handle: 'pocket-usb-c-hi-res-dac-amp', title: 'Pocket USB-C Hi-Res DAC Amp', sku: 'ARC-DAC-02', price: 54.99, compareAt: 64.99, cost: 38.5, vendor: 'Shenzhen Audio Labs', type: 'Electronics', currency: 'USD', baseDuty: 10 },
-    { handle: 'broadcast-cardioid-usb-microphone', title: 'Broadcast Cardioid USB Microphone', sku: 'ARC-MIC-03', price: 89.99, compareAt: 109.99, cost: 58.0, vendor: 'Shenzhen Audio Labs', type: 'Electronics', currency: 'USD', baseDuty: 10 },
-    { handle: 'true-wireless-studio-earbuds-gen-3', title: 'True Wireless Studio Earbuds Gen 3', sku: 'ARC-POD-04', price: 79.99, compareAt: 99.99, cost: 44.0, vendor: 'Shenzhen Audio Labs', type: 'Electronics', currency: 'USD', baseDuty: 10 },
-    { handle: '10-port-thunderbolt-4-desk-dock', title: '10-Port Thunderbolt 4 Desk Dock', sku: 'ARC-HUB-05', price: 159.99, compareAt: 189.99, cost: 98.0, vendor: 'Shenzhen Audio Labs', type: 'Electronics', currency: 'USD', baseDuty: 10 },
-    { handle: 'braided-240w-usb-c-cable-2m', title: 'Braided 240W USB-C Cable 2m', sku: 'ARC-CBL-06', price: 24.99, compareAt: null, cost: 7.2, vendor: 'Shenzhen Audio Labs', type: 'Electronics', currency: 'USD', baseDuty: 5 },
-    { handle: 'pebbled-calfskin-work-tote-15', title: 'Pebbled Calfskin Work Tote 15"', sku: 'MIL-TOT-07', price: 245.0, compareAt: 280.0, cost: 145.65, vendor: 'Atelier Milano', type: 'Leather Goods', currency: 'EUR', baseDuty: 6 },
-    { handle: 'full-grain-bridle-dress-belt', title: 'Full-Grain Bridle Dress Belt', sku: 'MIL-BLT-08', price: 78.0, compareAt: 92.0, cost: 46.74, vendor: 'Atelier Milano', type: 'Leather Goods', currency: 'EUR', baseDuty: 6 },
-    { handle: 'slim-bifold-cardholder', title: 'Slim Bifold Cardholder', sku: 'MIL-WLT-09', price: 62.0, compareAt: null, cost: 26.63, vendor: 'Atelier Milano', type: 'Leather Goods', currency: 'EUR', baseDuty: 6 },
-    { handle: 'structured-14-laptop-folio', title: 'Structured 14" Laptop Folio', sku: 'MIL-SLV-10', price: 138.0, compareAt: 160.0, cost: 80.43, vendor: 'Atelier Milano', type: 'Leather Goods', currency: 'EUR', baseDuty: 6 },
-    { handle: 'rfid-travel-passport-sleeve', title: 'RFID Travel Passport Sleeve', sku: 'MIL-PAS-11', price: 58.0, compareAt: null, cost: 22.83, vendor: 'Atelier Milano', type: 'Leather Goods', currency: 'EUR', baseDuty: 6 },
-    { handle: 'brass-clasp-leather-key-fob', title: 'Brass Clasp Leather Key Fob', sku: 'MIL-KEY-12', price: 36.0, compareAt: null, cost: 12.17, vendor: 'Atelier Milano', type: 'Leather Goods', currency: 'EUR', baseDuty: 4 },
-    { handle: 'stoneware-pour-over-carafe-set', title: 'Stoneware Pour-Over Carafe Set', sku: 'GZH-MUG-13', price: 46.95, compareAt: 54.95, cost: 30.94, vendor: 'Kiln & Form Co.', type: 'Homeware', currency: 'CNY', baseDuty: 8 },
-    { handle: 'hand-glazed-ramen-bowl-set-4pc', title: 'Hand-Glazed Ramen Bowl Set (4pc)', sku: 'GZH-BOW-14', price: 58.95, compareAt: 69.95, cost: 39.78, vendor: 'Kiln & Form Co.', type: 'Homeware', currency: 'CNY', baseDuty: 8 },
-    { handle: 'matte-dinnerware-plate-set-6pc', title: 'Matte Dinnerware Plate Set (6pc)', sku: 'GZH-PLT-15', price: 74.95, compareAt: 89.95, cost: 47.65, vendor: 'Kiln & Form Co.', type: 'Homeware', currency: 'CNY', baseDuty: 8 },
-    { handle: 'fluted-architectural-ceramic-vase', title: 'Fluted Architectural Ceramic Vase', sku: 'GZH-VAS-16', price: 42.95, compareAt: null, cost: 19.61, vendor: 'Kiln & Form Co.', type: 'Homeware', currency: 'CNY', baseDuty: 6 },
-    { handle: 'cast-iron-clay-tea-infuser-pot', title: 'Cast-Iron & Clay Tea Infuser Pot', sku: 'GZH-TEA-17', price: 52.95, compareAt: 62.95, cost: 30.11, vendor: 'Kiln & Form Co.', type: 'Homeware', currency: 'CNY', baseDuty: 8 },
-    { handle: 'stackable-espresso-cup-duo', title: 'Stackable Espresso Cup Duo', sku: 'GZH-TRY-18', price: 32.95, compareAt: null, cost: 12.15, vendor: 'Kiln & Form Co.', type: 'Homeware', currency: 'CNY', baseDuty: 6 },
-    { handle: '3-layer-alpine-shell-jacket', title: '3-Layer Alpine Shell Jacket', sku: 'NRD-JKT-19', price: 189.99, compareAt: 229.99, cost: 108.0, vendor: 'Nordic Trail Outfitters', type: 'Apparel', currency: 'USD', baseDuty: 4 },
-    { handle: 'merino-grid-midlayer-half-zip', title: 'Merino Grid Midlayer Half-Zip', sku: 'NRD-FLC-20', price: 112.99, compareAt: 129.99, cost: 58.5, vendor: 'Nordic Trail Outfitters', type: 'Apparel', currency: 'USD', baseDuty: 4 },
-    { handle: 'waterproof-28l-commuter-daypack', title: 'Waterproof 28L Commuter Daypack', sku: 'NRD-PCK-21', price: 124.99, compareAt: 149.99, cost: 64.0, vendor: 'Nordic Trail Outfitters', type: 'Gear', currency: 'USD', baseDuty: 4 },
-    { handle: 'vacuum-insulated-titanium-flask', title: 'Vacuum-Insulated Titanium Flask', sku: 'NRD-BTL-22', price: 54.99, compareAt: null, cost: 20.5, vendor: 'Nordic Trail Outfitters', type: 'Gear', currency: 'USD', baseDuty: 3 },
-    { handle: 'ripstop-5-panel-trail-cap', title: 'Ripstop 5-Panel Trail Cap', sku: 'NRD-CAP-23', price: 34.99, compareAt: null, cost: 9.8, vendor: 'Nordic Trail Outfitters', type: 'Apparel', currency: 'USD', baseDuty: 3 },
-    { handle: 'cushioned-merino-hiking-socks-3pk', title: 'Cushioned Merino Hiking Socks 3pk', sku: 'NRD-SCK-24', price: 42.99, compareAt: null, cost: 13.4, vendor: 'Nordic Trail Outfitters', type: 'Apparel', currency: 'USD', baseDuty: 3 }
+    { handle: 'arcstudio-anc-over-ear-headphones', title: 'ArcStudio ANC Over-Ear Headphones', sku: 'ARC-ANC-01', price: 129.99, compareAt: 149.99, lowest30d: 129.99, cost: 86.0, vendor: 'Shenzhen Audio Labs', type: 'Electronics', currency: 'USD', baseDuty: 10 },
+    { handle: 'pocket-usb-c-hi-res-dac-amp', title: 'Pocket USB-C Hi-Res DAC Amp', sku: 'ARC-DAC-02', price: 54.99, compareAt: 64.99, lowest30d: 64.99, cost: 38.5, vendor: 'Shenzhen Audio Labs', type: 'Electronics', currency: 'USD', baseDuty: 10 },
+    { handle: 'broadcast-cardioid-usb-microphone', title: 'Broadcast Cardioid USB Microphone', sku: 'ARC-MIC-03', price: 89.99, compareAt: 109.99, lowest30d: 89.99, cost: 58.0, vendor: 'Shenzhen Audio Labs', type: 'Electronics', currency: 'USD', baseDuty: 10 },
+    { handle: 'true-wireless-studio-earbuds-gen-3', title: 'True Wireless Studio Earbuds Gen 3', sku: 'ARC-POD-04', price: 79.99, compareAt: 99.99, lowest30d: 79.99, cost: 44.0, vendor: 'Shenzhen Audio Labs', type: 'Electronics', currency: 'USD', baseDuty: 10 },
+    { handle: '10-port-thunderbolt-4-desk-dock', title: '10-Port Thunderbolt 4 Desk Dock', sku: 'ARC-HUB-05', price: 159.99, compareAt: 189.99, lowest30d: 189.99, cost: 98.0, vendor: 'Shenzhen Audio Labs', type: 'Electronics', currency: 'USD', baseDuty: 10 },
+    { handle: 'braided-240w-usb-c-cable-2m', title: 'Braided 240W USB-C Cable 2m', sku: 'ARC-CBL-06', price: 24.99, compareAt: null, lowest30d: 24.99, cost: 7.2, vendor: 'Shenzhen Audio Labs', type: 'Electronics', currency: 'USD', baseDuty: 5 },
+    { handle: 'pebbled-calfskin-work-tote-15', title: 'Pebbled Calfskin Work Tote 15"', sku: 'MIL-TOT-07', price: 245.0, compareAt: 280.0, lowest30d: 245.0, cost: 145.65, vendor: 'Atelier Milano', type: 'Leather Goods', currency: 'EUR', baseDuty: 6 },
+    { handle: 'full-grain-bridle-dress-belt', title: 'Full-Grain Bridle Dress Belt', sku: 'MIL-BLT-08', price: 78.0, compareAt: 92.0, lowest30d: 92.0, cost: 46.74, vendor: 'Atelier Milano', type: 'Leather Goods', currency: 'EUR', baseDuty: 6 },
+    { handle: 'slim-bifold-cardholder', title: 'Slim Bifold Cardholder', sku: 'MIL-WLT-09', price: 62.0, compareAt: null, lowest30d: 62.0, cost: 26.63, vendor: 'Atelier Milano', type: 'Leather Goods', currency: 'EUR', baseDuty: 6 },
+    { handle: 'structured-14-laptop-folio', title: 'Structured 14" Laptop Folio', sku: 'MIL-SLV-10', price: 138.0, compareAt: 160.0, lowest30d: 138.0, cost: 80.43, vendor: 'Atelier Milano', type: 'Leather Goods', currency: 'EUR', baseDuty: 6 },
+    { handle: 'rfid-travel-passport-sleeve', title: 'RFID Travel Passport Sleeve', sku: 'MIL-PAS-11', price: 58.0, compareAt: null, lowest30d: 58.0, cost: 22.83, vendor: 'Atelier Milano', type: 'Leather Goods', currency: 'EUR', baseDuty: 6 },
+    { handle: 'brass-clasp-leather-key-fob', title: 'Brass Clasp Leather Key Fob', sku: 'MIL-KEY-12', price: 36.0, compareAt: null, lowest30d: 36.0, cost: 12.17, vendor: 'Atelier Milano', type: 'Leather Goods', currency: 'EUR', baseDuty: 4 },
+    { handle: 'stoneware-pour-over-carafe-set', title: 'Stoneware Pour-Over Carafe Set', sku: 'GZH-MUG-13', price: 46.95, compareAt: 54.95, lowest30d: 54.95, cost: 30.94, vendor: 'Kiln & Form Co.', type: 'Homeware', currency: 'CNY', baseDuty: 8 },
+    { handle: 'hand-glazed-ramen-bowl-set-4pc', title: 'Hand-Glazed Ramen Bowl Set (4pc)', sku: 'GZH-BOW-14', price: 58.95, compareAt: 69.95, lowest30d: 69.95, cost: 39.78, vendor: 'Kiln & Form Co.', type: 'Homeware', currency: 'CNY', baseDuty: 8 },
+    { handle: 'matte-dinnerware-plate-set-6pc', title: 'Matte Dinnerware Plate Set (6pc)', sku: 'GZH-PLT-15', price: 74.95, compareAt: 89.95, lowest30d: 74.95, cost: 47.65, vendor: 'Kiln & Form Co.', type: 'Homeware', currency: 'CNY', baseDuty: 8 },
+    { handle: 'fluted-architectural-ceramic-vase', title: 'Fluted Architectural Ceramic Vase', sku: 'GZH-VAS-16', price: 42.95, compareAt: null, lowest30d: 42.95, cost: 19.61, vendor: 'Kiln & Form Co.', type: 'Homeware', currency: 'CNY', baseDuty: 6 },
+    { handle: 'cast-iron-clay-tea-infuser-pot', title: 'Cast-Iron & Clay Tea Infuser Pot', sku: 'GZH-TEA-17', price: 52.95, compareAt: 62.95, lowest30d: 62.95, cost: 30.11, vendor: 'Kiln & Form Co.', type: 'Homeware', currency: 'CNY', baseDuty: 8 },
+    { handle: 'stackable-espresso-cup-duo', title: 'Stackable Espresso Cup Duo', sku: 'GZH-TRY-18', price: 32.95, compareAt: null, lowest30d: 32.95, cost: 12.15, vendor: 'Kiln & Form Co.', type: 'Homeware', currency: 'CNY', baseDuty: 6 },
+    { handle: '3-layer-alpine-shell-jacket', title: '3-Layer Alpine Shell Jacket', sku: 'NRD-JKT-19', price: 189.99, compareAt: 229.99, lowest30d: 189.99, cost: 108.0, vendor: 'Nordic Trail Outfitters', type: 'Apparel', currency: 'USD', baseDuty: 4 },
+    { handle: 'merino-grid-midlayer-half-zip', title: 'Merino Grid Midlayer Half-Zip', sku: 'NRD-FLC-20', price: 112.99, compareAt: 129.99, lowest30d: 129.99, cost: 58.5, vendor: 'Nordic Trail Outfitters', type: 'Apparel', currency: 'USD', baseDuty: 4 },
+    { handle: 'waterproof-28l-commuter-daypack', title: 'Waterproof 28L Commuter Daypack', sku: 'NRD-PCK-21', price: 124.99, compareAt: 149.99, lowest30d: 124.99, cost: 64.0, vendor: 'Nordic Trail Outfitters', type: 'Gear', currency: 'USD', baseDuty: 4 },
+    { handle: 'vacuum-insulated-titanium-flask', title: 'Vacuum-Insulated Titanium Flask', sku: 'NRD-BTL-22', price: 54.99, compareAt: null, lowest30d: 54.99, cost: 20.5, vendor: 'Nordic Trail Outfitters', type: 'Gear', currency: 'USD', baseDuty: 3 },
+    { handle: 'ripstop-5-panel-trail-cap', title: 'Ripstop 5-Panel Trail Cap', sku: 'NRD-CAP-23', price: 34.99, compareAt: null, lowest30d: 34.99, cost: 9.8, vendor: 'Nordic Trail Outfitters', type: 'Apparel', currency: 'USD', baseDuty: 3 },
+    { handle: 'cushioned-merino-hiking-socks-3pk', title: 'Cushioned Merino Hiking Socks 3pk', sku: 'NRD-SCK-24', price: 42.99, compareAt: null, lowest30d: 42.99, cost: 13.4, vendor: 'Nordic Trail Outfitters', type: 'Apparel', currency: 'USD', baseDuty: 3 }
   ];
 
   const PRESETS = {
-    baseline: { costPct: 0, dutyPct: 0, fxPct: 0, freightVal: 0, freightMode: 'fixed' },
-    china_tariff: { costPct: 0, dutyPct: 25, fxPct: 0, freightVal: 3.5, freightMode: 'fixed' },
-    eur_fx: { costPct: 0, dutyPct: 0, fxPct: 8, freightVal: 3.5, freightMode: 'fixed' },
-    supplier_freight: { costPct: 12, dutyPct: 0, fxPct: 0, freightVal: 4, freightMode: 'fixed' }
+    baseline: { costPct: 0, dutyPct: 0, fxPct: 0, fxBufPct: 0, freightVal: 0, freightMode: 'fixed' },
+    china_tariff: { costPct: 0, dutyPct: 25, fxPct: 0, fxBufPct: 0, freightVal: 3.5, freightMode: 'fixed' },
+    eur_fx: { costPct: 0, dutyPct: 0, fxPct: 8, fxBufPct: 3, freightVal: 3.5, freightMode: 'fixed' },
+    supplier_freight: { costPct: 12, dutyPct: 0, fxPct: 0, fxBufPct: 0, freightVal: 4, freightMode: 'fixed' }
+  };
+
+  const ANNUAL_NOTES = {
+    shield: { en: '$470/yr billed annually · 14-day free trial', ko: '연 $470 청구 · 14일 무료 체험' },
+    automation: { en: '$758/yr billed annually · 14-day free trial', ko: '연 $758 청구 · 14일 무료 체험' },
+    multi_market: { en: '$1,238/yr billed annually · 14-day free trial', ko: '연 $1,238 청구 · 14일 무료 체험' }
   };
 
   const LANG_STORAGE_KEY = 'inkbevel_site_lang';
@@ -44,31 +50,33 @@
       nav_pricing: 'Pricing',
       nav_support: 'Support',
       cta_sandbox: 'Launch Sandbox',
-      hero_title: 'Protect Shopify margins before tariffs and FX erase them.',
-      hero_lead: 'Simulate customs duty spikes, supplier cost increases, inbound freight, and currency shifts across your catalog—then export a ready-to-import Shopify price file or automate safe repricing with 1-click rollback.',
+      hero_title: 'Protect Shopify margins and EU Omnibus compliance before costs shift.',
+      hero_lead: 'Simulate customs duty spikes, supplier price increases, FX volatility buffers, and EU 30-day lowest-price compare-at rules—then download a Shopify price update CSV or automate repricing with 1-click rollback.',
       hero_cta_audit: 'Run Free CSV Audit',
       hero_cta_demo: 'Open Shopify App Demo',
-      hero_privacy: '100% client-side browser processing. Zero CSV files leave your device. No signup required.',
-      formula_title: 'Landed Cost & Safe Price Model',
+      hero_privacy: 'Runs 100% inside your browser. Zero CSV files leave your device. No signup required.',
+      formula_title: 'Landed Cost, Break-Even & Omnibus Model',
       formula_badge: 'Verified Math',
-      formula_landed_dt: 'Landed Cost',
-      formula_rev_dt: 'Net Revenue',
-      formula_margin_dt: 'Net Margin %',
+      formula_landed_dt: 'Landed Cost + FX Buffer',
+      formula_rev_dt: 'Break-Even Price',
       formula_floor_dt: 'Safe Price Floor',
-      formula_floor_dd: 'Solved algebraically + .99 / .95 / .00 rounding',
-      audit_title: 'Free CSV Margin Risk Audit',
-      audit_sub: 'Drop a Shopify Product Export CSV or generic supplier cost sheet, or inspect the preloaded 24-SKU cross-border store below.',
+      formula_floor_dd: '(Landed Cost + Fixed Fee) ÷ (1 − Fee% − Floor%) + .99/.95/.00',
+      formula_omnibus_dt: 'EU Omnibus 30d Rule',
+      formula_omnibus_dd: 'Compare-At Price ≤ Lowest Price in Prior 30 Days',
+      audit_title: 'Free CSV Margin & EU Omnibus Risk Audit',
+      audit_sub: 'Drop a Shopify Product Export CSV (including optional 30d Lowest Price column) or inspect the preloaded 24-SKU cross-border store below.',
       btn_reset_sample: 'Reset 24-SKU Sample',
       btn_upload_csv: 'Upload CSV',
-      dropzone_hint: 'Drop Shopify export CSV (Handle, Title, Variant SKU, Variant Price, Cost per item) or click Upload CSV',
+      dropzone_hint: 'Drop Shopify export CSV (Handle, Title, Variant SKU, Variant Price, Cost per item, optional 30d Lowest Price) or click Upload CSV',
       presets_label: 'Scenario Presets',
       preset_baseline: 'Baseline (0%)',
       preset_china: 'China Tariff +25%',
-      preset_fx: 'EUR/FX Spike +8%',
+      preset_fx: 'EUR/FX Spike +8% (+3% Buf)',
       preset_supplier: 'Supplier +12% & Freight +$4',
       ctrl_cost: 'Supplier Cost Shift (%)',
       ctrl_duty: 'Customs Duty / Tariff (%)',
       ctrl_fx: 'FX Shift (%)',
+      ctrl_fx_buf: 'FX Volatility Buffer (%)',
       ctrl_floor: 'Target Margin Floor (%)',
       advanced_title: 'Advanced: Freight, payment fees, rounding & volume',
       ctrl_freight: 'Inbound Freight',
@@ -81,11 +89,13 @@
       ctrl_units: 'Est. Monthly Units / SKU',
       kpi_loss_label: 'Loss-Making SKUs (<0%)',
       kpi_below_label: 'Below Floor SKUs',
+      kpi_omnibus_label: 'EU Omnibus Risks',
       kpi_bleed_label: 'Est. Monthly Margin Bleed',
       kpi_protected_label: 'Protected Monthly Profit',
       pill_all: 'All',
       pill_loss: 'Loss',
       pill_below: 'Below Floor',
+      pill_omnibus: 'Omnibus Risk',
       pill_healthy: 'Healthy',
       search_placeholder: 'Search SKU, product, vendor, type…',
       sort_label: 'Sort',
@@ -94,6 +104,8 @@
       sort_delta: 'Largest Price Delta',
       sort_sku: 'SKU (A–Z)',
       export_cost_toggle: 'Update Cost per item column',
+      btn_clamp_omnibus: 'Clamp Compare-at to 30-day lowest',
+      btn_clamp_omnibus_on: 'Omnibus Clamped ({count} SKUs)',
       btn_export_shopify: 'Download Shopify Price Update CSV',
       btn_export_report: 'Download Margin Risk Report CSV',
       th_sku: 'SKU',
@@ -104,34 +116,43 @@
       th_safe: 'Safe Price',
       th_delta: 'Delta',
       th_status: 'Status',
-      arch_title: 'Built for High-Volume Shopify Operators',
-      arch_sub: 'Go beyond one-off spreadsheets. Connect Inkbevel Margin Shield inside Shopify Admin for continuous FX, duty, and supplier cost governance.',
+      arch_title: 'Built for Cross-Border Shopify Teams',
+      arch_sub: 'Go beyond manual spreadsheets. Run Inkbevel Margin inside Shopify Admin for continuous duty, FX buffer, and EU Omnibus price governance.',
       arch_cta: 'Inspect Embedded App Sandbox',
-      ledger_1_h: 'Scoped Landed-Cost & FX Rules',
-      ledger_1_p: 'Assign duty rates, inbound freight, payment fees, and target margin floors by Vendor, Product Type, Tag, or Global catalog. Live EUR/GBP/CNY/JPY rates sync from Frankfurter with instant manual FX overrides.',
-      ledger_2_h: 'Supplier CSV Diff & Dry-Run Approval Queue',
-      ledger_2_p: 'Upload a vendor cost sheet to inspect matched vs. unmatched SKUs, exact landed-cost deltas, and margin violations before mutating a single live Shopify variant.',
-      ledger_3_h: 'Snapshot-First Verified 1-Click Rollback',
-      ledger_3_p: 'Every mutation snapshots prior price, compare-at price, and unit cost. Partial mid-flight errors still preserve exact rollback snapshots for every mutated variant.',
+      ledger_1_h: 'Landed-Cost & FX Buffer Rules',
+      ledger_1_p: 'Assign customs duty, inbound freight, payment fees, FX volatility buffers, and target margin floors by Vendor, Product Type, Tag, or Global catalog using daily exchange rates or custom overrides.',
+      ledger_2_h: 'EU Omnibus 30-Day Lowest Price Guard',
+      ledger_2_p: 'Track each product\'s 30-day lowest selling price, highlight non-compliant compare-at discounts with exact excess amounts, and clamp compare-at prices in one click before publishing promotions.',
+      ledger_3_h: 'Dry-Run Queue & 1-Click Rollback',
+      ledger_3_p: 'Review supplier cost sheets and proposed prices before updating live Shopify products. Every batch saves prior price, compare-at price, and unit cost for instant 1-click rollback.',
       pricing_title: 'Transparent Pricing for Margin Protection',
-      pricing_sub: 'Start free with the client-side CSV audit or 100-variant Shopify audit. All paid plans include a 14-day free trial via Shopify Billing.',
+      pricing_sub: 'Start free with the in-browser CSV Margin & EU Omnibus Audit ($0 forever). All paid plans include a 14-day free trial via Shopify Billing.',
+      bill_monthly: 'Monthly',
+      bill_annual: 'Annual (Save 20%)',
       per_mo: '/mo',
+      plan_f_name: 'Free Audit',
+      plan_f_sub: 'Free forever · Zero server storage',
+      plan_f_1: '100% in-browser CSV Margin & EU Omnibus audit',
+      plan_f_2: 'FX Volatility Buffer & Break-Even Price modeling',
+      plan_f_3: '1-click compare-at clamping & Shopify CSV export',
+      plan_f_4: 'Read-only Shopify catalog preview (up to 3 rules)',
+      plan_f_cta: 'Run Free CSV Audit',
       plan_trial: '14-day free trial · Billed via Shopify',
       plan_popular: 'Most Popular',
-      plan_s_1: 'Up to 1,000 variants per synchronous job',
-      plan_s_2: '15 scoped landed-cost & FX rules',
-      plan_s_3: 'Supplier CSV diff, custom price overrides & dry-run queue',
+      plan_s_1: 'Up to 1,000 variants per reprice batch',
+      plan_s_2: '15 landed-cost & FX buffer rules',
+      plan_s_3: 'Supplier CSV diff, custom overrides & 30d Omnibus guard',
       plan_s_4: '30-day verified 1-click rollback snapshots',
       plan_s_cta: 'Try in Interactive Sandbox',
-      plan_a_1: 'Up to 2,500 variants per synchronous job',
-      plan_a_2: '50 scoped landed-cost & FX rules',
+      plan_a_1: 'Up to 2,500 variants per reprice batch',
+      plan_a_2: '50 landed-cost & FX buffer rules',
       plan_a_3: 'Scheduled FX & margin-floor auto-repricing',
       plan_a_4: '60-day verified 1-click rollback snapshots',
       plan_a_cta: 'Launch Automation Demo',
-      plan_m_1: 'Up to 5,000 variants per synchronous job',
+      plan_m_1: 'Up to 5,000 variants per reprice batch',
       plan_m_2: '200 rules across multi-currency suppliers',
       plan_m_3: 'Multi-market VAT/GST, local FX floors & Price List CSV',
-      plan_m_4: '90-day rollback history (up to 150k rows)',
+      plan_m_4: '90-day rollback history & 30d Omnibus history',
       plan_m_cta: 'Explore Multi-Market Demo',
       footer_audit: 'Free CSV Audit',
       footer_demo: 'Embedded App Sandbox',
@@ -141,9 +162,16 @@
       status_below_floor: 'Below Floor',
       status_healthy: 'Healthy',
       keep_label: 'Keep',
+      break_even_label: 'Break-even',
+      was_label: 'Was',
+      low30d_label: '30d low',
+      omnibus_badge: 'Omnibus +{delta}',
+      clamped_to: 'Clamped → {price}',
+      clamped_clear: 'Clamped → Clear compare-at',
       empty_filter: 'No SKUs match the current search and filter criteria.',
-      sample_loaded: 'Loaded sample: 24-SKU Cross-Border Store (USD, EUR, CNY supplier costs)',
-      math_warn: 'Target Margin Floor % + Payment Fee % must remain below 99% to solve a finite Safe Price.',
+      sample_loaded: 'Loaded sample: 24-SKU Cross-Border Store (USD, EUR, CNY supplier costs · 8 EU Omnibus risks)',
+      math_warn: 'Target Margin Floor % + Payment Fee % must stay below 99% to calculate a valid Safe Price.',
+      math_warn_fee: 'Payment Fee % must stay below 99% to calculate valid Break-Even and Safe Prices.',
       csv_err_empty: 'CSV file needs a header row and at least one product row.',
       csv_err_cols: 'Could not detect required columns. Include Shopify columns ("Variant Price" and "Cost per item") or generic "price" and "cost" headers.',
       csv_err_rows: 'No rows with valid numeric Price and Cost values were found in "{file}".',
@@ -161,31 +189,33 @@
       nav_pricing: '요금제',
       nav_support: '문의',
       cta_sandbox: '샌드박스 열기',
-      hero_title: '관세와 환율이 수익을 잠식하기 전에 Shopify 마진을 지키세요.',
-      hero_lead: '카탈로그 전체에 관세 인상, 공급가 변동, 입고 운임, 환율 급등을 즉시 시뮬레이션하고 Shopify에 바로 업로드할 수 있는 가격 CSV를 내보내거나 원클릭 롤백으로 안전하게 가격을 조정하세요.',
+      hero_title: '원가와 환율이 변하기 전에 Shopify 마진과 EU Omnibus 규정을 지키세요.',
+      hero_lead: '관세 인상, 공급가 상승, 환율 변동성 버퍼, EU 30일 최저가 정가 기준을 카탈로그 전체에 즉시 시뮬레이션하고 Shopify 가격 CSV를 받거나 원클릭 롤백으로 자동 조정하세요.',
       hero_cta_audit: '무료 CSV 마진 진단',
       hero_cta_demo: 'Shopify 앱 데모 열기',
-      hero_privacy: '100% 브라우저 로컬 처리. CSV 파일이 외부 서버로 전송되지 않으며 회원가입이 필요 없습니다.',
-      formula_title: '랜디드 원가 및 안전 판매가 모델',
+      hero_privacy: '100% 브라우저 내부에서만 처리됩니다. CSV 파일은 외부로 전송되지 않으며 회원가입이 필요 없습니다.',
+      formula_title: '랜디드 원가 · 손익분기 · EU Omnibus 모델',
       formula_badge: '검증된 수식',
-      formula_landed_dt: '랜디드 원가',
-      formula_rev_dt: '순매출',
-      formula_margin_dt: '순마진율 %',
+      formula_landed_dt: '랜디드 원가 + 환율 버퍼',
+      formula_rev_dt: '손익분기 판매가',
       formula_floor_dt: '안전 판매가 하한',
-      formula_floor_dd: '대수적 역산 + .99 / .95 / .00 심리적 끝수 적용',
-      audit_title: '무료 CSV 마진 리스크 진단',
-      audit_sub: 'Shopify 상품 내보내기 CSV 또는 공급사 원가표를 드래그하거나, 아래 기본 24개 크로스보더 SKU 샘플로 바로 시뮬레이션하세요.',
+      formula_floor_dd: '(랜디드 원가 + 고정 수수료) ÷ (1 − 수수료% − 마진하한%) + .99/.95/.00',
+      formula_omnibus_dt: 'EU Omnibus 30일 규정',
+      formula_omnibus_dd: '할인 전 정가(Compare-At) ≤ 직전 30일 최저 판매가',
+      audit_title: '무료 CSV 마진 · EU Omnibus 리스크 진단',
+      audit_sub: 'Shopify 상품 내보내기 CSV(선택: 30d Lowest Price 컬럼 포함)를 놓거나 아래 24개 크로스보더 SKU 샘플로 바로 시뮬레이션하세요.',
       btn_reset_sample: '24개 샘플 초기화',
       btn_upload_csv: 'CSV 업로드',
-      dropzone_hint: 'Shopify 내보내기 CSV (Handle, Title, Variant SKU, Variant Price, Cost per item)를 놓거나 업로드를 클릭하세요',
+      dropzone_hint: 'Shopify 내보내기 CSV (Handle, Title, Variant SKU, Variant Price, Cost per item, 선택 30d Lowest Price)를 놓거나 업로드를 클릭하세요',
       presets_label: '시나리오 프리셋',
       preset_baseline: '기준선 (0%)',
       preset_china: '대중 관세 +25%',
-      preset_fx: 'EUR/환율 급등 +8%',
+      preset_fx: 'EUR/환율 급등 +8% (+3% 버퍼)',
       preset_supplier: '공급가 +12% & 운임 +$4',
       ctrl_cost: '공급가 변동 (%)',
       ctrl_duty: '관세율 추가 (%)',
       ctrl_fx: '환율 변동 (%)',
+      ctrl_fx_buf: '환율 변동성 버퍼 (%)',
       ctrl_floor: '목표 마진 하한 (%)',
       advanced_title: '고급 설정: 운임, 결제 수수료, 끝수 처리 및 월 판매량',
       ctrl_freight: '입고 운임',
@@ -193,62 +223,75 @@
       opt_pct: '원가 %',
       ctrl_fee_pct: '결제 수수료 (%)',
       ctrl_fee_fixed: '고정 수수료 ($)',
-      ctrl_rounding: '끝수 처리',
+      ctrl_rounding: '심리적 끝수',
       opt_exact: '정확값',
       ctrl_units: 'SKU당 예상 월 판매량',
       kpi_loss_label: '적자 SKU (<0%)',
-      kpi_below_label: '하한 미달 SKU',
-      kpi_bleed_label: '예상 월 마진 누수',
-      kpi_protected_label: '방어 가능한 월 이익',
+      kpi_below_label: '마진 하한 미달 SKU',
+      kpi_omnibus_label: 'EU Omnibus 위반 위험',
+      kpi_bleed_label: '예상 월 마진 손실',
+      kpi_protected_label: '보호 가능한 월 수익',
       pill_all: '전체',
       pill_loss: '적자',
       pill_below: '하한 미달',
+      pill_omnibus: 'Omnibus 위험',
       pill_healthy: '정상',
-      search_placeholder: 'SKU, 상품명, 공급사, 유형 검색…',
+      search_placeholder: 'SKU, 상품명, 공급사, 분류 검색…',
       sort_label: '정렬',
-      sort_bleed: '마진 누수 큰 순',
-      sort_margin: '마진율 낮은 순',
-      sort_delta: '가격 인상폭 큰 순',
-      sort_sku: 'SKU (A–Z)',
-      export_cost_toggle: 'Cost per item 컬럼도 함께 갱신',
+      sort_bleed: '손실 큰 순',
+      sort_margin: '마진 낮은 순',
+      sort_delta: '가격 조정폭 큰 순',
+      sort_sku: 'SKU (가나다/A–Z)',
+      export_cost_toggle: 'Cost per item 컬럼 함께 업데이트',
+      btn_clamp_omnibus: '정가를 30일 최저가로 일괄 제한',
+      btn_clamp_omnibus_on: 'Omnibus 제한 적용됨 ({count}개 SKU)',
       btn_export_shopify: 'Shopify 가격 업데이트 CSV 다운로드',
       btn_export_report: '마진 리스크 리포트 CSV 다운로드',
       th_sku: 'SKU',
       th_product: '상품',
-      th_price: '현재가',
+      th_price: '현재 판매가',
       th_landed: '랜디드 원가',
       th_margin: '충격 후 마진',
       th_safe: '안전 판매가',
       th_delta: '조정폭',
       th_status: '상태',
-      arch_title: '대규모 Shopify 운영팀을 위한 설계',
-      arch_sub: '일회성 스프레드시트를 넘어, Shopify Admin 안의 Inkbevel Margin Shield로 환율·관세·공급가 변동을 상시 통제하세요.',
+      arch_title: '크로스보더 Shopify 운영팀을 위한 설계',
+      arch_sub: '일회성 스프레드시트를 넘어, Shopify Admin 안의 Inkbevel Margin으로 관세·환율 버퍼·EU Omnibus 정가 기준을 상시 통제하세요.',
       arch_cta: '임베디드 앱 샌드박스 보기',
-      ledger_1_h: '범위별 랜디드 원가 & 환율 규칙',
-      ledger_1_p: '공급사, 상품 유형, 태그, 전체 카탈로그 단위로 관세율, 운임, 결제 수수료, 마진 하한을 지정합니다. Frankfurter 실시간 환율과 수동 환율 오버라이드를 함께 지원합니다.',
-      ledger_2_h: '공급사 CSV Diff 및 사전 승인 큐',
-      ledger_2_p: '공급사 원가표를 올려 매칭/미매칭 SKU와 정확한 랜디드 원가 변화, 마진 위반 내역을 라이브 스토어 반영 전에 미리 검토합니다.',
-      ledger_3_h: '스냅샷 우선 원클릭 롤백',
-      ledger_3_p: '모든 가격 변경 전에 기존 가격, 정가, 원가를 스냅샷으로 저장합니다. 중간 오류가 발생해도 이미 변경된 옵션은 정확히 원복할 수 있습니다.',
+      ledger_1_h: '랜디드 원가 & 환율 변동성 버퍼 규칙',
+      ledger_1_p: '공급사, 상품 유형, 태그, 전체 카탈로그 단위로 관세율, 운임, 결제 수수료, 환율 버퍼, 마진 하한을 지정합니다. 일일 실시간 환율과 수동 환율 오버라이드를 함께 지원합니다.',
+      ledger_2_h: 'EU Omnibus 30일 최저가 자동 감시',
+      ledger_2_p: '상품별 직전 30일 최저 판매가를 추적해 규정을 초과한 할인 전 정가(Compare-At)와 초과 금액을 표시하고, 프로모션 반영 전에 원클릭으로 안전 정가로 제한합니다.',
+      ledger_3_h: '사전 승인 큐 & 원클릭 롤백',
+      ledger_3_p: '공급사 원가표와 제안 가격을 라이브 스토어 반영 전에 미리 검토합니다. 모든 일괄 변경 전 기존 판매가, 정가, 원가를 저장해 즉시 원복할 수 있습니다.',
       pricing_title: '투명한 마진 보호 요금제',
-      pricing_sub: '클라이언트 CSV 진단과 100 SKU Shopify 감사는 무료입니다. 모든 유료 플랜은 Shopify Billing 14일 무료 체험을 제공합니다.',
+      pricing_sub: '브라우저 무료 CSV 마진·Omnibus 진단은 영구 무료($0)입니다. 모든 유료 플랜은 Shopify Billing 14일 무료 체험을 제공합니다.',
+      bill_monthly: '월간 결제',
+      bill_annual: '연간 결제 (20% 할인)',
       per_mo: '/월',
+      plan_f_name: 'Free Audit',
+      plan_f_sub: '영구 무료 · 서버 저장 없음',
+      plan_f_1: '100% 브라우저 CSV 마진 & EU Omnibus 진단',
+      plan_f_2: '환율 변동성 버퍼 & 손익분기 판매가 계산',
+      plan_f_3: '원클릭 30일 최저가 정가 제한 & Shopify CSV 내보내기',
+      plan_f_4: 'Shopify 읽기 전용 미리보기 (규칙 3개)',
+      plan_f_cta: '무료 CSV 마진 진단',
       plan_trial: '14일 무료 체험 · Shopify 청구',
       plan_popular: '추천 플랜',
-      plan_s_1: '동기 작업당 최대 1,000개 옵션',
-      plan_s_2: '범위별 랜디드 원가 & 환율 규칙 15개',
-      plan_s_3: '공급사 CSV Diff, SKU별 수동 가격 조정 & 사전 승인 큐',
+      plan_s_1: '일괄 가격 조정당 최대 1,000개 옵션',
+      plan_s_2: '랜디드 원가 & 환율 버퍼 규칙 15개',
+      plan_s_3: '공급사 CSV Diff, 수동 가격 조정 & 30일 Omnibus 감시',
       plan_s_4: '30일 검증된 원클릭 롤백 스냅샷',
       plan_s_cta: '인터랙티브 샌드박스 체험',
-      plan_a_1: '동기 작업당 최대 2,500개 옵션',
-      plan_a_2: '범위별 랜디드 원가 & 환율 규칙 50개',
+      plan_a_1: '일괄 가격 조정당 최대 2,500개 옵션',
+      plan_a_2: '랜디드 원가 & 환율 버퍼 규칙 50개',
       plan_a_3: '환율·마진 하한 자동 가격 조정 스케줄',
       plan_a_4: '60일 검증된 원클릭 롤백 스냅샷',
       plan_a_cta: 'Automation 데모 열기',
-      plan_m_1: '동기 작업당 최대 5,000개 옵션',
+      plan_m_1: '일괄 가격 조정당 최대 5,000개 옵션',
       plan_m_2: '다통화 공급사 규칙 최대 200개',
       plan_m_3: '멀티마켓 VAT/GST, 현지 통화 하한 & 가격표 CSV',
-      plan_m_4: '90일 롤백 히스토리 (최대 150k 행)',
+      plan_m_4: '90일 롤백 히스토리 & 30일 Omnibus 이력',
       plan_m_cta: 'Multi-Market 데모 보기',
       footer_audit: '무료 CSV 진단',
       footer_demo: '임베디드 앱 샌드박스',
@@ -258,9 +301,16 @@
       status_below_floor: '하한 미달',
       status_healthy: '정상',
       keep_label: '유지',
+      break_even_label: '손익분기',
+      was_label: '정가',
+      low30d_label: '30일 최저',
+      omnibus_badge: 'Omnibus +{delta}',
+      clamped_to: '제한 → {price}',
+      clamped_clear: '제한 → 정가 해제',
       empty_filter: '현재 검색어와 필터 조건에 일치하는 SKU가 없습니다.',
-      sample_loaded: '기본 샘플 로드됨: 24개 크로스보더 SKU (USD, EUR, CNY 공급 원가)',
-      math_warn: '유한한 안전 판매가를 계산하려면 목표 마진 하한(%) + 결제 수수료(%) 합계가 99% 미만이어야 합니다.',
+      sample_loaded: '기본 샘플 로드됨: 24개 크로스보더 SKU (USD, EUR, CNY 공급 원가 · EU Omnibus 위반 8건)',
+      math_warn: '유효한 안전 판매가를 계산하려면 목표 마진 하한(%) + 결제 수수료(%) 합계가 99% 미만이어야 합니다.',
+      math_warn_fee: '유효한 손익분기 및 안전 판매가를 계산하려면 결제 수수료(%)가 99% 미만이어야 합니다.',
       csv_err_empty: 'CSV 파일에는 헤더 행과 최소 1개 이상의 상품 행이 필요합니다.',
       csv_err_cols: '필수 컬럼을 찾을 수 없습니다. Shopify 컬럼("Variant Price", "Cost per item") 또는 "price", "cost" 헤더를 포함해 주세요.',
       csv_err_rows: '"{file}"에서 유효한 숫자 Price/Cost 행을 찾지 못했습니다.',
@@ -287,6 +337,8 @@
   let activeFilter = 'all';
   let activeVendor = '';
   let searchQuery = '';
+  let clampOmnibusActive = false;
+  let billingInterval = 'monthly';
   let lastAudit = [];
   let lastCsvError = null;
 
@@ -304,15 +356,17 @@
   }
 
   function roundMoney(v) {
+    if (!Number.isFinite(v)) return 0;
     return Math.round((v + Number.EPSILON) * 100) / 100;
   }
 
   function formatMoney(v) {
-    if (v === null || !Number.isFinite(v)) return '—';
+    if (v === null || v === undefined || !Number.isFinite(v)) return '—';
     return '$' + v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   }
 
   function formatWholeMoney(v) {
+    if (!Number.isFinite(v)) return '$0';
     return '$' + Math.round(v).toLocaleString('en-US');
   }
 
@@ -326,25 +380,67 @@
     return candidate >= price ? candidate : roundMoney(whole + 1 + suffix);
   }
 
+  function computeBreakEvenPrice(landedCost, feePct, feeFixed) {
+    const denom = 1 - feePct / 100;
+    if (!Number.isFinite(landedCost) || landedCost < 0 || !Number.isFinite(denom) || denom <= 0.01) {
+      return null;
+    }
+    const raw = (landedCost + Math.max(0, feeFixed)) / denom;
+    return Number.isFinite(raw) && raw > 0 ? roundMoney(raw) : null;
+  }
+
   function solveSafePrice(landedCost, floorPct, feePct, feeFixed, rounding) {
     const denom = 1 - feePct / 100 - floorPct / 100;
-    if (!Number.isFinite(denom) || denom <= 0.01) return null;
-    const raw = (landedCost + feeFixed) / denom;
+    if (!Number.isFinite(landedCost) || landedCost < 0 || !Number.isFinite(denom) || denom <= 0.01) {
+      return null;
+    }
+    const raw = (landedCost + Math.max(0, feeFixed)) / denom;
+    if (!Number.isFinite(raw) || raw <= 0) return null;
     let rounded = applyRounding(raw, rounding);
-    const resultingMargin = ((rounded * (1 - feePct / 100) - feeFixed - landedCost) / rounded) * 100;
+    if (!Number.isFinite(rounded) || rounded <= 0) return null;
+    const resultingMargin = ((rounded * (1 - feePct / 100) - Math.max(0, feeFixed) - landedCost) / rounded) * 100;
     if (resultingMargin + 0.005 < floorPct && rounding !== 'none') {
       rounded = roundMoney(rounded + 1);
     }
     return rounded;
   }
 
+  function computeOmnibus(price, compareAt, lowest30d, effectivePrice) {
+    const hasCompareAt = compareAt !== null && compareAt !== undefined && Number.isFinite(compareAt) && compareAt > 0;
+    const hasLowest = lowest30d !== null && lowest30d !== undefined && Number.isFinite(lowest30d) && lowest30d > 0;
+    const isDiscounted = hasCompareAt && compareAt > price + 0.005;
+    if (!isDiscounted || !hasLowest) {
+      return {
+        omnibusViolation: false,
+        omnibusExcessDelta: 0,
+        omnibusSafeCompareAt: hasCompareAt ? roundMoney(compareAt) : null
+      };
+    }
+    const excess = roundMoney(compareAt - lowest30d);
+    if (excess <= 0.005) {
+      return {
+        omnibusViolation: false,
+        omnibusExcessDelta: 0,
+        omnibusSafeCompareAt: roundMoney(compareAt)
+      };
+    }
+    const targetPrice = effectivePrice !== null && Number.isFinite(effectivePrice) ? effectivePrice : price;
+    const safeCompareAt = lowest30d > targetPrice + 0.005 ? roundMoney(lowest30d) : null;
+    return {
+      omnibusViolation: true,
+      omnibusExcessDelta: excess,
+      omnibusSafeCompareAt: safeCompareAt
+    };
+  }
+
   function getControls() {
     return {
       costPct: Number($('ctrl-cost-pct').value) || 0,
-      dutyPct: Number($('ctrl-duty-pct').value) || 0,
-      freightVal: Number($('ctrl-freight-val').value) || 0,
+      dutyPct: Math.max(0, Number($('ctrl-duty-pct').value) || 0),
+      freightVal: Math.max(0, Number($('ctrl-freight-val').value) || 0),
       freightMode: $('ctrl-freight-mode').value,
       fxPct: Number($('ctrl-fx-pct').value) || 0,
+      fxBufPct: Math.max(0, Number($('ctrl-fx-buf').value) || 0),
       feePct: Math.max(0, Number($('ctrl-fee-pct').value) || 0),
       feeFixed: Math.max(0, Number($('ctrl-fee-fixed').value) || 0),
       floorPct: Math.max(0, Number($('ctrl-floor-pct').value) || 0),
@@ -362,6 +458,7 @@
         Math.abs(c.costPct - p.costPct) < 0.001 &&
         Math.abs(c.dutyPct - p.dutyPct) < 0.001 &&
         Math.abs(c.fxPct - p.fxPct) < 0.001 &&
+        Math.abs(c.fxBufPct - p.fxBufPct) < 0.001 &&
         Math.abs(c.freightVal - p.freightVal) < 0.001 &&
         c.freightMode === p.freightMode
       );
@@ -413,6 +510,38 @@
     }
   }
 
+  function updatePricingUi() {
+    document.querySelectorAll('.billing-toggle [data-billing]').forEach((btn) => {
+      const active = btn.dataset.billing === billingInterval;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    });
+    document.querySelectorAll('[data-price-monthly][data-price-annual]').forEach((el) => {
+      el.textContent = billingInterval === 'annual' ? el.dataset.priceAnnual : el.dataset.priceMonthly;
+    });
+    document.querySelectorAll('[data-plan-note]').forEach((el) => {
+      const key = el.dataset.planNote;
+      if (billingInterval === 'annual' && ANNUAL_NOTES[key]) {
+        el.textContent = ANNUAL_NOTES[key][activeLang] || ANNUAL_NOTES[key].en;
+      } else {
+        el.textContent = t('plan_trial');
+      }
+    });
+  }
+
+  function updateClampButton(omnibusCount) {
+    const btn = $('btn-clamp-omnibus');
+    if (!btn) return;
+    btn.disabled = omnibusCount === 0;
+    btn.classList.toggle('btn-clamp-active', clampOmnibusActive && omnibusCount > 0);
+    btn.setAttribute('aria-pressed', clampOmnibusActive && omnibusCount > 0 ? 'true' : 'false');
+    if (clampOmnibusActive && omnibusCount > 0) {
+      btn.textContent = t('btn_clamp_omnibus_on', { count: omnibusCount });
+    } else {
+      btn.textContent = t('btn_clamp_omnibus') + (omnibusCount > 0 ? ' (' + omnibusCount + ')' : '');
+    }
+  }
+
   function populateVendorSelect() {
     const select = $('ctrl-vendor');
     if (!select) return;
@@ -458,8 +587,12 @@
     updateAdvancedSummary(c);
 
     const mathWarn = $('math-warning');
-    const impossible = 1 - c.feePct / 100 - c.floorPct / 100 <= 0.01;
-    if (impossible) {
+    const feeImpossible = c.feePct >= 99;
+    const safeImpossible = 1 - c.feePct / 100 - c.floorPct / 100 <= 0.01;
+    if (feeImpossible) {
+      mathWarn.textContent = t('math_warn_fee');
+      mathWarn.hidden = false;
+    } else if (safeImpossible) {
       mathWarn.textContent = t('math_warn');
       mathWarn.hidden = false;
     } else {
@@ -468,17 +601,25 @@
 
     const rows = dataset.map((item) => {
       const shockedBase = Math.max(0, item.cost * (1 + c.costPct / 100));
-      const fxCost = shockedBase * (1 + c.fxPct / 100);
-      const totalDutyPct = (item.baseDuty || 0) + c.dutyPct;
+      const fxAdjusted = shockedBase * Math.max(0, 1 + c.fxPct / 100) * (1 + c.fxBufPct / 100);
+      const totalDutyPct = Math.max(0, (item.baseDuty || 0) + c.dutyPct);
       const freightFixed = c.freightMode === 'fixed' ? c.freightVal : 0;
       const freightPct = c.freightMode === 'pct' ? c.freightVal : 0;
-      const landedCost = roundMoney(fxCost * (1 + totalDutyPct / 100) + freightFixed + fxCost * (freightPct / 100));
+      const landedCost = roundMoney(
+        Math.max(0, fxAdjusted * (1 + totalDutyPct / 100) + freightFixed + fxAdjusted * (freightPct / 100))
+      );
       const netRevenue = item.price * (1 - c.feePct / 100) - c.feeFixed;
       const marginPct = item.price > 0 ? roundMoney(((netRevenue - landedCost) / item.price) * 100) : -100;
       const status = marginPct < 0 ? 'loss' : marginPct < c.floorPct ? 'below_floor' : 'healthy';
+      const breakEvenPrice = computeBreakEvenPrice(landedCost, c.feePct, c.feeFixed);
       const solved = solveSafePrice(landedCost, c.floorPct, c.feePct, c.feeFixed, c.rounding);
       const safePrice = solved !== null && status !== 'healthy' && solved > item.price ? solved : null;
       const delta = safePrice !== null ? roundMoney(safePrice - item.price) : null;
+      const effectivePrice = safePrice !== null ? safePrice : item.price;
+
+      const omnibus = computeOmnibus(item.price, item.compareAt, item.lowest30d, effectivePrice);
+      const exportedCompareAt =
+        clampOmnibusActive && omnibus.omnibusViolation ? omnibus.omnibusSafeCompareAt : item.compareAt;
 
       const currentUnitProfit = netRevenue - landedCost;
       const targetUnitProfit = safePrice !== null
@@ -491,13 +632,18 @@
         ...item,
         shockedBase: roundMoney(shockedBase),
         landedCost,
+        breakEvenPrice,
         marginPct,
         safePrice,
         delta,
         status,
         monthlyBleed,
         protectedProfit,
-        floorPct: c.floorPct
+        floorPct: c.floorPct,
+        omnibusViolation: omnibus.omnibusViolation,
+        omnibusExcessDelta: omnibus.omnibusExcessDelta,
+        omnibusSafeCompareAt: omnibus.omnibusSafeCompareAt,
+        exportedCompareAt
       };
     });
 
@@ -509,12 +655,14 @@
   function renderSummary(rows) {
     let loss = 0;
     let below = 0;
+    let omnibus = 0;
     let bleed = 0;
     let protectedProfit = 0;
 
     for (const r of rows) {
       if (r.status === 'loss') loss++;
       else if (r.status === 'below_floor') below++;
+      if (r.omnibusViolation) omnibus++;
       bleed += r.monthlyBleed;
       protectedProfit += r.protectedProfit;
     }
@@ -522,22 +670,33 @@
     const moSuffix = t('per_month_suffix');
     $('kpi-loss').textContent = String(loss);
     $('kpi-below').textContent = String(below);
+    const omnibusEl = $('kpi-omnibus');
+    if (omnibusEl) {
+      omnibusEl.textContent = String(omnibus);
+      omnibusEl.classList.toggle('val-warn', omnibus > 0);
+      omnibusEl.classList.toggle('val-good', omnibus === 0);
+    }
     $('kpi-bleed').textContent = formatWholeMoney(bleed) + moSuffix;
     $('kpi-protected').textContent = '+' + formatWholeMoney(protectedProfit) + moSuffix;
+    updateClampButton(omnibus);
 
     const scoped = rows.filter(matchesSearchAndVendor);
     let scopedLoss = 0;
     let scopedBelow = 0;
     let scopedHealthy = 0;
+    let scopedOmnibus = 0;
     for (const r of scoped) {
       if (r.status === 'loss') scopedLoss++;
       else if (r.status === 'below_floor') scopedBelow++;
       else scopedHealthy++;
+      if (r.omnibusViolation) scopedOmnibus++;
     }
 
     $('count-all').textContent = String(scoped.length);
     $('count-loss').textContent = String(scopedLoss);
     $('count-below').textContent = String(scopedBelow);
+    const countOmnibus = $('count-omnibus');
+    if (countOmnibus) countOmnibus.textContent = String(scopedOmnibus);
     $('count-healthy').textContent = String(scopedHealthy);
   }
 
@@ -557,12 +716,18 @@
 
   function renderTable(rows, sortBy) {
     const scoped = rows.filter(matchesSearchAndVendor);
-    const filtered = activeFilter === 'all' ? scoped : scoped.filter((r) => r.status === activeFilter);
+    const filtered =
+      activeFilter === 'all'
+        ? scoped
+        : activeFilter === 'omnibus'
+          ? scoped.filter((r) => r.omnibusViolation)
+          : scoped.filter((r) => r.status === activeFilter);
+
     filtered.sort((a, b) => {
       if (sortBy === 'margin') return a.marginPct - b.marginPct;
       if (sortBy === 'delta') return (b.delta || 0) - (a.delta || 0);
       if (sortBy === 'sku') return a.sku.localeCompare(b.sku);
-      return b.monthlyBleed - a.monthlyBleed;
+      return b.monthlyBleed - a.monthlyBleed || b.omnibusExcessDelta - a.omnibusExcessDelta;
     });
 
     const tbody = $('audit-tbody');
@@ -575,23 +740,55 @@
     }
 
     const keepLabel = escapeHtml(t('keep_label'));
+    const beLabel = escapeHtml(t('break_even_label'));
+    const wasLabel = escapeHtml(t('was_label'));
+    const lowLabel = escapeHtml(t('low30d_label'));
+
     tbody.innerHTML = filtered
       .map((r) => {
         const marginClass = r.status === 'loss' ? 'val-loss' : r.status === 'below_floor' ? 'val-warn' : 'val-good';
         const deltaStr = r.delta !== null ? '+' + formatMoney(r.delta) : '—';
         const meta = [r.vendor, r.type].filter(Boolean).join(' · ');
+        const priceSub = r.compareAt !== null && r.compareAt !== undefined
+          ? '<span class="cell-sub">' +
+            wasLabel + ' ' + formatMoney(r.compareAt) +
+            (r.lowest30d !== null && r.lowest30d !== undefined ? ' · ' + lowLabel + ' ' + formatMoney(r.lowest30d) : '') +
+            '</span>'
+          : '';
+        const landedSub =
+          '<span class="cell-sub">' +
+          beLabel + ' ' + (r.breakEvenPrice !== null ? formatMoney(r.breakEvenPrice) : 'N/A') +
+          '</span>';
+        const omnibusBadge = r.omnibusViolation
+          ? '<span class="status-badge status-omnibus mono">' +
+            escapeHtml(t('omnibus_badge', { delta: formatMoney(r.omnibusExcessDelta) })) +
+            '</span>'
+          : '';
+        const clampNote =
+          clampOmnibusActive && r.omnibusViolation
+            ? '<span class="cell-sub mono">' +
+              escapeHtml(
+                r.omnibusSafeCompareAt !== null
+                  ? t('clamped_to', { price: formatMoney(r.omnibusSafeCompareAt) })
+                  : t('clamped_clear')
+              ) +
+              '</span>'
+            : '';
+
         return (
           '<tr>' +
           '<td class="mono">' + escapeHtml(r.sku) + '</td>' +
           '<td><div class="product-cell"><span class="product-name">' + escapeHtml(r.title) + '</span>' +
           (meta ? '<span class="product-meta">' + escapeHtml(meta) + '</span>' : '') +
           '</div></td>' +
-          '<td class="num mono">' + formatMoney(r.price) + '</td>' +
-          '<td class="num mono">' + formatMoney(r.landedCost) + '</td>' +
+          '<td class="num mono">' + formatMoney(r.price) + priceSub + '</td>' +
+          '<td class="num mono">' + formatMoney(r.landedCost) + landedSub + '</td>' +
           '<td class="num mono ' + marginClass + '">' + r.marginPct.toFixed(1) + '%</td>' +
           '<td class="num mono">' + (r.safePrice !== null ? formatMoney(r.safePrice) : keepLabel) + '</td>' +
           '<td class="num mono">' + deltaStr + '</td>' +
-          '<td><span class="status-badge status-' + r.status + '">' + escapeHtml(statusLabel(r.status)) + '</span></td>' +
+          '<td><div class="status-stack"><span class="status-badge status-' + r.status + '">' +
+          escapeHtml(statusLabel(r.status)) +
+          '</span>' + omnibusBadge + clampNote + '</div></td>' +
           '</tr>'
         );
       })
@@ -625,6 +822,7 @@
 
     populateVendorSelect();
     updateDatasetMetaUi();
+    updatePricingUi();
     computeAudit();
   }
 
@@ -669,7 +867,7 @@
   }
 
   function parseNumber(val) {
-    if (!val) return null;
+    if (val === null || val === undefined || val === '') return null;
     const n = Number(String(val).replace(/[$,%\s€£¥]/g, '').replace(/,/g, ''));
     return Number.isFinite(n) ? n : null;
   }
@@ -698,6 +896,7 @@
     const skuIdx = find(['variantsku', 'sku', 'itemsku', 'code']);
     const priceIdx = find(['variantprice', 'price', 'retailprice', 'sellingprice']);
     const compareIdx = find(['variantcompareatprice', 'compareatprice', 'msrp']);
+    const lowest30dIdx = find(['30dlowestprice', 'lowestprice30d', 'priorlowestprice', 'omnibuslowestprice', 'lowest30d', 'minprice30d']);
     const costIdx = find(['costperitem', 'cost', 'unitcost', 'suppliercost', 'cogs']);
     const vendorIdx = find(['vendor', 'supplier', 'brand']);
     const typeIdx = find(['type', 'producttype', 'category']);
@@ -727,10 +926,11 @@
 
       const price = parseNumber(cols[priceIdx]);
       const cost = parseNumber(cols[costIdx]);
-      if (price === null || cost === null) continue;
+      if (price === null || cost === null || price < 0 || cost < 0) continue;
 
       const sku = (skuIdx >= 0 && cols[skuIdx]) ? cols[skuIdx] : 'SKU-' + String(i + 1).padStart(3, '0');
       const compareAt = compareIdx >= 0 ? parseNumber(cols[compareIdx]) : null;
+      const lowest30d = lowest30dIdx >= 0 ? parseNumber(cols[lowest30dIdx]) : null;
       parsed.push({
         rawRowIdx: i,
         handle: handle || sku.toLowerCase(),
@@ -738,6 +938,7 @@
         sku,
         price,
         compareAt,
+        lowest30d,
         cost,
         vendor: vendor || '',
         type: type || '',
@@ -758,9 +959,11 @@
       headers: rawHeaders,
       rawRows,
       priceIdx,
+      compareIdx,
       costIdx,
       isShopifyFormat: handleIdx >= 0
     };
+    clampOmnibusActive = false;
     activeVendor = '';
     populateVendorSelect();
     updateDatasetMetaUi();
@@ -810,6 +1013,7 @@
       $('ctrl-cost-pct').value = String(p.costPct);
       $('ctrl-duty-pct').value = String(p.dutyPct);
       $('ctrl-fx-pct').value = String(p.fxPct);
+      $('ctrl-fx-buf').value = String(p.fxBufPct);
       $('ctrl-freight-val').value = String(p.freightVal);
       $('ctrl-freight-mode').value = p.freightMode;
       computeAudit();
@@ -819,6 +1023,13 @@
   document.querySelectorAll('.lang-btn[data-lang]').forEach((btn) => {
     btn.addEventListener('click', () => {
       applyLanguage(btn.dataset.lang);
+    });
+  });
+
+  document.querySelectorAll('.billing-toggle [data-billing]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      billingInterval = btn.dataset.billing === 'annual' ? 'annual' : 'monthly';
+      updatePricingUi();
     });
   });
 
@@ -835,10 +1046,16 @@
     });
   });
 
+  $('btn-clamp-omnibus').addEventListener('click', () => {
+    clampOmnibusActive = !clampOmnibusActive;
+    computeAudit();
+  });
+
   $('btn-load-sample').addEventListener('click', () => {
     dataset = SAMPLE_SKUS.slice();
     uploadedCsv = null;
     lastCsvError = null;
+    clampOmnibusActive = false;
     activeVendor = '';
     searchQuery = '';
     $('ctrl-search').value = '';
@@ -893,11 +1110,14 @@
         const target = clonedRows[r.rawRowIdx];
         const nextPrice = r.safePrice !== null ? r.safePrice : r.price;
         target[uploadedCsv.priceIdx] = nextPrice.toFixed(2);
+        if (clampOmnibusActive && uploadedCsv.compareIdx >= 0 && r.omnibusViolation) {
+          target[uploadedCsv.compareIdx] = r.exportedCompareAt !== null ? r.exportedCompareAt.toFixed(2) : '';
+        }
         if (updateCost && uploadedCsv.costIdx >= 0) {
           target[uploadedCsv.costIdx] = r.landedCost.toFixed(2);
         }
       }
-      downloadCsv('shopify-margin-shield-price-update.csv', uploadedCsv.headers, clonedRows);
+      downloadCsv('inkbevel-margin-price-update.csv', uploadedCsv.headers, clonedRows);
       return;
     }
 
@@ -918,10 +1138,10 @@
       'Default Title',
       r.sku,
       (r.safePrice !== null ? r.safePrice : r.price).toFixed(2),
-      r.compareAt !== null ? r.compareAt.toFixed(2) : '',
+      r.exportedCompareAt !== null && r.exportedCompareAt !== undefined ? r.exportedCompareAt.toFixed(2) : '',
       (updateCost ? r.landedCost : r.cost).toFixed(2)
     ]);
-    downloadCsv('shopify-margin-shield-price-update.csv', headers, rows);
+    downloadCsv('inkbevel-margin-price-update.csv', headers, rows);
   });
 
   $('btn-export-report').addEventListener('click', () => {
@@ -930,12 +1150,18 @@
       'Product',
       'Vendor',
       'Current Price',
+      'Compare-At Price',
+      '30d Lowest Price',
       'Landed Cost',
+      'Break-Even Price',
       'Shocked Margin %',
       'Target Floor %',
       'Recommended Safe Price',
       'Price Delta',
       'Status',
+      'EU Omnibus Violation',
+      'Omnibus Excess Delta',
+      'Exported Compare-At',
       'Est Monthly Bleed ($)'
     ];
     const rows = lastAudit.map((r) => [
@@ -943,12 +1169,18 @@
       r.title,
       r.vendor,
       r.price.toFixed(2),
+      r.compareAt !== null && r.compareAt !== undefined ? r.compareAt.toFixed(2) : '',
+      r.lowest30d !== null && r.lowest30d !== undefined ? r.lowest30d.toFixed(2) : '',
       r.landedCost.toFixed(2),
+      r.breakEvenPrice !== null ? r.breakEvenPrice.toFixed(2) : 'N/A',
       r.marginPct.toFixed(2),
       r.floorPct.toFixed(1),
       r.safePrice !== null ? r.safePrice.toFixed(2) : r.price.toFixed(2),
       r.delta !== null ? r.delta.toFixed(2) : '0.00',
       statusLabel(r.status),
+      r.omnibusViolation ? 'Yes' : 'No',
+      r.omnibusExcessDelta.toFixed(2),
+      r.exportedCompareAt !== null && r.exportedCompareAt !== undefined ? r.exportedCompareAt.toFixed(2) : '',
       r.monthlyBleed.toFixed(2)
     ]);
     downloadCsv('inkbevel-margin-risk-report.csv', headers, rows);

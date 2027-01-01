@@ -5,28 +5,31 @@ import type {
   CostRule,
   PlanKey,
   PlanLimits,
+  PriceHistoryEntry,
   RepriceJob,
   ShopSession,
 } from './types.js';
 
+const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
+
 export const PLAN_LIMITS: Record<PlanKey, PlanLimits> = {
   free: {
     key: 'free',
-    name: 'Margin Shield Free Audit',
+    name: 'Inkbevel Margin Free Audit',
     monthlyPrice: 0,
     annualPrice: 0,
     trialDays: 0,
-    maxVariantsPerJob: 100,
+    maxVariantsPerJob: 0,
     maxRules: 3,
-    maxSnapshotJobs: 3,
-    snapshotRetentionDays: 7,
-    maxSnapshotRows: 300,
+    maxSnapshotJobs: 0,
+    snapshotRetentionDays: 0,
+    maxSnapshotRows: 0,
     allowAutoReprice: false,
     allowMultiMarket: false,
   },
   shield: {
     key: 'shield',
-    name: 'Margin Shield',
+    name: 'Inkbevel Margin Shield',
     monthlyPrice: 49,
     annualPrice: 470,
     trialDays: 14,
@@ -40,7 +43,7 @@ export const PLAN_LIMITS: Record<PlanKey, PlanLimits> = {
   },
   automation: {
     key: 'automation',
-    name: 'Margin Shield Automation',
+    name: 'Inkbevel Margin Automation',
     monthlyPrice: 79,
     annualPrice: 758,
     trialDays: 14,
@@ -54,7 +57,7 @@ export const PLAN_LIMITS: Record<PlanKey, PlanLimits> = {
   },
   multimarket: {
     key: 'multimarket',
-    name: 'Margin Shield Multi-Market',
+    name: 'Inkbevel Margin Multi-Market',
     monthlyPrice: 129,
     annualPrice: 1238,
     trialDays: 14,
@@ -90,6 +93,15 @@ export interface Store {
   listJobs(shop: string): Promise<RepriceJob[]>;
   getJob(shop: string, jobId: string): Promise<RepriceJob | null>;
   saveJob(job: RepriceJob, plan: PlanKey): Promise<void>;
+
+  // Rolling 30-day lowest price tracking (EU Omnibus Directive 2019/2161 Art. 6a)
+  // Strict no-op on Free tier to maintain $0 server/storage cost.
+  recordVariantPrices(
+    shop: string,
+    entries: Array<{ variantId: string; price: number }>,
+    plan: PlanKey,
+  ): Promise<void>;
+  getLowestPrices30d(shop: string): Promise<Map<string, { price: number; observedAt: string }>>;
 
   // Demo-only mutable catalog helpers
   getDemoCatalog(): CatalogVariant[];
@@ -128,6 +140,7 @@ class MemoryStore implements Store {
   private shops = new Map<string, ShopSession>();
   private rules = new Map<string, CostRule[]>();
   private jobs = new Map<string, RepriceJob[]>();
+  private priceHistory = new Map<string, Map<string, PriceHistoryEntry[]>>();
   private demoCatalog: CatalogVariant[] = buildDemoCatalog();
 
   async init(): Promise<void> {
@@ -150,6 +163,7 @@ class MemoryStore implements Store {
     this.shops.delete(shop);
     this.rules.delete(shop);
     this.jobs.delete(shop);
+    this.priceHistory.delete(shop);
   }
 
   async listRules(shop: string): Promise<CostRule[]> {
@@ -196,9 +210,57 @@ class MemoryStore implements Store {
   }
 
   async saveJob(job: RepriceJob, plan: PlanKey): Promise<void> {
+    const limits = PLAN_LIMITS[normalizePlan(plan)];
+    if (limits.maxSnapshotJobs <= 0 || limits.snapshotRetentionDays <= 0) return;
     const existing = (this.jobs.get(job.shop) ?? []).filter((j) => j.id !== job.id);
     const { keep } = pruneJobsByPlan([job, ...existing], plan);
     this.jobs.set(job.shop, keep);
+  }
+
+  async recordVariantPrices(
+    shop: string,
+    entries: Array<{ variantId: string; price: number }>,
+    plan: PlanKey,
+  ): Promise<void> {
+    if (normalizePlan(plan) === 'free' || entries.length === 0) return;
+    const nowMs = Date.now();
+    const cutoffMs = nowMs - THIRTY_DAYS_MS;
+    const nowIso = new Date(nowMs).toISOString();
+    let shopMap = this.priceHistory.get(shop);
+    if (!shopMap) {
+      shopMap = new Map();
+      this.priceHistory.set(shop, shopMap);
+    }
+    for (const item of entries) {
+      if (!Number.isFinite(item.price) || item.price <= 0) continue;
+      const existing = (shopMap.get(item.variantId) ?? []).filter(
+        (e) => new Date(e.observedAt).getTime() >= cutoffMs,
+      );
+      const last = existing[existing.length - 1];
+      if (!last || Math.abs(last.price - item.price) > 0.001) {
+        existing.push({ price: item.price, observedAt: nowIso });
+      }
+      shopMap.set(item.variantId, existing.slice(-60));
+    }
+  }
+
+  async getLowestPrices30d(
+    shop: string,
+  ): Promise<Map<string, { price: number; observedAt: string }>> {
+    const result = new Map<string, { price: number; observedAt: string }>();
+    const shopMap = this.priceHistory.get(shop);
+    if (!shopMap) return result;
+    const cutoffMs = Date.now() - THIRTY_DAYS_MS;
+    for (const [variantId, entries] of shopMap.entries()) {
+      const valid = entries.filter((e) => new Date(e.observedAt).getTime() >= cutoffMs);
+      if (valid.length === 0) continue;
+      let lowest = valid[0];
+      for (const e of valid) {
+        if (e.price < lowest.price) lowest = e;
+      }
+      result.set(variantId, lowest);
+    }
+    return result;
   }
 
   getDemoCatalog(): CatalogVariant[] {
@@ -244,12 +306,14 @@ class FirestoreStore implements Store {
   async deleteShopData(shop: string): Promise<void> {
     const batch = this.db.batch();
     batch.delete(this.db.collection('shops').doc(this.docId(shop)));
-    const [rulesSnap, jobsSnap] = await Promise.all([
+    const [rulesSnap, jobsSnap, historySnap] = await Promise.all([
       this.db.collection('cost_rules').where('shop', '==', shop).get(),
       this.db.collection('job_snapshots').where('shop', '==', shop).get(),
+      this.db.collection('price_history').where('shop', '==', shop).get(),
     ]);
     for (const d of rulesSnap.docs) batch.delete(d.ref);
     for (const d of jobsSnap.docs) batch.delete(d.ref);
+    for (const d of historySnap.docs) batch.delete(d.ref);
     await batch.commit();
   }
 
@@ -287,6 +351,8 @@ class FirestoreStore implements Store {
   }
 
   async saveJob(job: RepriceJob, plan: PlanKey): Promise<void> {
+    const limits = PLAN_LIMITS[normalizePlan(plan)];
+    if (limits.maxSnapshotJobs <= 0 || limits.snapshotRetentionDays <= 0) return;
     await this.db.collection('job_snapshots').doc(job.id).set({
       ...job,
       expiresAtDate: new Date(job.expiresAt),
@@ -300,6 +366,71 @@ class FirestoreStore implements Store {
       }
       await batch.commit();
     }
+  }
+
+  async recordVariantPrices(
+    shop: string,
+    entries: Array<{ variantId: string; price: number }>,
+    plan: PlanKey,
+  ): Promise<void> {
+    if (normalizePlan(plan) === 'free' || entries.length === 0) return;
+    const nowMs = Date.now();
+    const cutoffMs = nowMs - THIRTY_DAYS_MS;
+    const nowIso = new Date(nowMs).toISOString();
+    const expiresAtDate = new Date(nowMs + 31 * 24 * 60 * 60 * 1000);
+    const existingSnap = await this.db
+      .collection('price_history')
+      .where('shop', '==', shop)
+      .get();
+    const existingByVariant = new Map<string, PriceHistoryEntry[]>();
+    for (const doc of existingSnap.docs) {
+      const data = doc.data() as { variantId?: string; entries?: PriceHistoryEntry[] };
+      if (data.variantId && Array.isArray(data.entries)) {
+        existingByVariant.set(data.variantId, data.entries);
+      }
+    }
+
+    const batch = this.db.batch();
+    let writes = 0;
+    for (const item of entries) {
+      if (!Number.isFinite(item.price) || item.price <= 0) continue;
+      const prev = (existingByVariant.get(item.variantId) ?? []).filter(
+        (e) => new Date(e.observedAt).getTime() >= cutoffMs,
+      );
+      const last = prev[prev.length - 1];
+      if (last && Math.abs(last.price - item.price) <= 0.001) continue;
+      const nextEntries = [...prev, { price: item.price, observedAt: nowIso }].slice(-60);
+      const docKey = `${this.docId(shop)}__${item.variantId.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
+      batch.set(this.db.collection('price_history').doc(docKey), {
+        shop,
+        variantId: item.variantId,
+        entries: nextEntries,
+        expiresAtDate,
+      });
+      writes++;
+      if (writes >= 450) break;
+    }
+    if (writes > 0) await batch.commit();
+  }
+
+  async getLowestPrices30d(
+    shop: string,
+  ): Promise<Map<string, { price: number; observedAt: string }>> {
+    const result = new Map<string, { price: number; observedAt: string }>();
+    const snap = await this.db.collection('price_history').where('shop', '==', shop).get();
+    const cutoffMs = Date.now() - THIRTY_DAYS_MS;
+    for (const doc of snap.docs) {
+      const data = doc.data() as { variantId?: string; entries?: PriceHistoryEntry[] };
+      if (!data.variantId || !Array.isArray(data.entries)) continue;
+      const valid = data.entries.filter((e) => new Date(e.observedAt).getTime() >= cutoffMs);
+      if (valid.length === 0) continue;
+      let lowest = valid[0];
+      for (const e of valid) {
+        if (e.price < lowest.price) lowest = e;
+      }
+      result.set(data.variantId, lowest);
+    }
+    return result;
   }
 
   getDemoCatalog(): CatalogVariant[] {

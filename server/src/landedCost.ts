@@ -18,9 +18,9 @@ export function roundMoney(value: number): number {
 }
 
 /**
- * Landed Cost = (baseUnitCost * fxMultiplier) * (1 + dutyPct/100)
+ * Landed Cost = (baseUnitCost * fxMultiplier * (1 + fxBufferPct/100)) * (1 + dutyPct/100)
  *             + freightFixed
- *             + (baseUnitCost * fxMultiplier * freightPct/100)
+ *             + (baseUnitCost * fxMultiplier * (1 + fxBufferPct/100) * freightPct/100)
  */
 export function computeLandedCost(
   baseUnitCost: number,
@@ -28,13 +28,15 @@ export function computeLandedCost(
   dutyPct: number,
   freightFixed: number,
   freightPct: number,
+  fxBufferPct = 0,
 ): number {
   const safeBase = Math.max(0, Number.isFinite(baseUnitCost) ? baseUnitCost : 0);
   const safeFx = Math.max(0.0001, Number.isFinite(fxMultiplier) ? fxMultiplier : 1);
-  const fxCost = safeBase * safeFx;
-  const dutyFactor = 1 + (Number.isFinite(dutyPct) ? dutyPct : 0) / 100;
-  const fixed = Number.isFinite(freightFixed) ? freightFixed : 0;
-  const pct = Number.isFinite(freightPct) ? freightPct : 0;
+  const safeFxBuf = Math.max(0, Number.isFinite(fxBufferPct) ? fxBufferPct : 0);
+  const fxCost = safeBase * safeFx * (1 + safeFxBuf / 100);
+  const dutyFactor = 1 + Math.max(0, Number.isFinite(dutyPct) ? dutyPct : 0) / 100;
+  const fixed = Math.max(0, Number.isFinite(freightFixed) ? freightFixed : 0);
+  const pct = Math.max(0, Number.isFinite(freightPct) ? freightPct : 0);
   return roundMoney(Math.max(0, fxCost * dutyFactor + fixed + fxCost * (pct / 100)));
 }
 
@@ -62,8 +64,32 @@ export function computeNetMarginPct(
   paymentFeeFixed: number,
 ): number {
   if (!Number.isFinite(price) || price <= 0) return -100;
-  const netRevenue = price * (1 - paymentFeePct / 100) - paymentFeeFixed;
-  return roundMoney(((netRevenue - landedCost) / price) * 100);
+  const safeLanded = Math.max(0, Number.isFinite(landedCost) ? landedCost : 0);
+  const safeFeePct = Math.max(0, Number.isFinite(paymentFeePct) ? paymentFeePct : 0);
+  const safeFeeFixed = Math.max(0, Number.isFinite(paymentFeeFixed) ? paymentFeeFixed : 0);
+  const netRevenue = price * (1 - safeFeePct / 100) - safeFeeFixed;
+  const margin = ((netRevenue - safeLanded) / price) * 100;
+  return Number.isFinite(margin) ? roundMoney(margin) : -100;
+}
+
+/**
+ * Break-Even Price = (landedCost + paymentFeeFixed) / (1 - paymentFeePct/100)
+ * Returns null if paymentFeePct >= 99% (impossible break-even).
+ */
+export function computeBreakEvenPrice(
+  landedCost: number,
+  paymentFeePct: number,
+  paymentFeeFixed: number,
+): number | null {
+  const safeFeePct = Math.max(0, Number.isFinite(paymentFeePct) ? paymentFeePct : 0);
+  const denom = 1 - safeFeePct / 100;
+  if (!Number.isFinite(denom) || denom <= 0.01) return null;
+  const numerator =
+    Math.max(0, Number.isFinite(landedCost) ? landedCost : 0) +
+    Math.max(0, Number.isFinite(paymentFeeFixed) ? paymentFeeFixed : 0);
+  if (numerator <= 0) return 0;
+  const raw = numerator / denom;
+  return Number.isFinite(raw) ? roundMoney(raw) : null;
 }
 
 export function applyPsychRounding(price: number, rounding: RoundingMode): number {
@@ -88,19 +114,73 @@ export function solveSafePrice(
   paymentFeeFixed: number,
   rounding: RoundingMode,
 ): number | null {
-  const denom = 1 - paymentFeePct / 100 - targetMarginFloorPct / 100;
+  const safeFeePct = Math.max(0, Number.isFinite(paymentFeePct) ? paymentFeePct : 0);
+  const safeFloorPct = Math.max(0, Number.isFinite(targetMarginFloorPct) ? targetMarginFloorPct : 0);
+  const denom = 1 - safeFeePct / 100 - safeFloorPct / 100;
   if (!Number.isFinite(denom) || denom <= 0.01) return null;
-  const numerator = Math.max(0, landedCost) + Math.max(0, paymentFeeFixed);
+  const safeLanded = Math.max(0, Number.isFinite(landedCost) ? landedCost : 0);
+  const safeFeeFixed = Math.max(0, Number.isFinite(paymentFeeFixed) ? paymentFeeFixed : 0);
+  const numerator = safeLanded + safeFeeFixed;
   if (numerator <= 0) return 0;
   const rawPrice = numerator / denom;
+  if (!Number.isFinite(rawPrice) || rawPrice < 0) return null;
   const rounded = applyPsychRounding(rawPrice, rounding);
   // Guarantee psychological rounding never leaves margin below target floor
-  const resultingMargin = computeNetMarginPct(rounded, landedCost, paymentFeePct, paymentFeeFixed);
-  if (resultingMargin + 0.005 < targetMarginFloorPct && rounding !== 'none') {
-    const bumped = roundMoney(rounded + 1);
-    return bumped;
+  const resultingMargin = computeNetMarginPct(rounded, safeLanded, safeFeePct, safeFeeFixed);
+  if (resultingMargin + 0.005 < safeFloorPct && rounding !== 'none') {
+    return roundMoney(rounded + 1);
   }
   return rounded;
+}
+
+/**
+ * EU Omnibus Directive 2019/2161 Art. 6a:
+ * Any announced price reduction (compareAtPrice > sellingPrice) must use a reference price
+ * no higher than the lowest price applied in the preceding 30 days.
+ */
+export function computeOmnibusCompliance(
+  currentPrice: number,
+  compareAtPrice: number | null,
+  lowestPrice30d: number | null,
+  effectiveNextPrice?: number | null,
+): {
+  omnibusViolation: boolean;
+  omnibusExcessDelta: number;
+  omnibusSafeCompareAt: number | null;
+} {
+  if (
+    compareAtPrice === null ||
+    !Number.isFinite(compareAtPrice) ||
+    lowestPrice30d === null ||
+    !Number.isFinite(lowestPrice30d) ||
+    lowestPrice30d <= 0
+  ) {
+    return {
+      omnibusViolation: false,
+      omnibusExcessDelta: 0,
+      omnibusSafeCompareAt: compareAtPrice,
+    };
+  }
+
+  const sellingPrice =
+    effectiveNextPrice !== undefined && effectiveNextPrice !== null && Number.isFinite(effectiveNextPrice)
+      ? effectiveNextPrice
+      : currentPrice;
+  const showsDiscount = compareAtPrice > currentPrice + 0.001;
+  const exceeds30d = compareAtPrice > lowestPrice30d + 0.001;
+  const omnibusViolation = showsDiscount && exceeds30d;
+  const omnibusExcessDelta = omnibusViolation ? roundMoney(compareAtPrice - lowestPrice30d) : 0;
+
+  let omnibusSafeCompareAt: number | null = compareAtPrice;
+  if (omnibusViolation) {
+    omnibusSafeCompareAt = lowestPrice30d > sellingPrice + 0.001 ? roundMoney(lowestPrice30d) : null;
+  }
+
+  return {
+    omnibusViolation,
+    omnibusExcessDelta,
+    omnibusSafeCompareAt,
+  };
 }
 
 export function resolveFxMultiplier(
@@ -156,6 +236,7 @@ export interface ShockOverride {
   extraDutyPct?: number;
   fxShockPct?: number;
   extraFreightFixed?: number;
+  fxBufferPct?: number;
 }
 
 export function evaluateVariantMargin(
@@ -166,22 +247,33 @@ export function evaluateVariantMargin(
 ): MarginEvaluation {
   const rule = matchCostRule(variant, rules);
   const supplierCurrency = rule?.supplierCurrency ?? 'USD';
-  const dutyPct = (rule?.dutyPct ?? 0) + (shock.extraDutyPct ?? 0);
-  const freightFixed = (rule?.freightFixed ?? 0) + (shock.extraFreightFixed ?? 0);
-  const freightPct = rule?.freightPct ?? 0;
-  const paymentFeePct = rule?.paymentFeePct ?? DEFAULT_PAYMENT_FEE_PCT;
-  const paymentFeeFixed = rule?.paymentFeeFixed ?? DEFAULT_PAYMENT_FEE_FIXED;
-  const targetFloorPct = rule?.targetMarginFloorPct ?? DEFAULT_TARGET_FLOOR_PCT;
+  const dutyPct = Math.max(0, (rule?.dutyPct ?? 0) + (shock.extraDutyPct ?? 0));
+  const freightFixed = Math.max(0, (rule?.freightFixed ?? 0) + (shock.extraFreightFixed ?? 0));
+  const freightPct = Math.max(0, rule?.freightPct ?? 0);
+  const fxBufferPct = Math.max(0, (rule?.fxBufferPct ?? 0) + (shock.fxBufferPct ?? 0));
+  const paymentFeePct = Math.max(0, rule?.paymentFeePct ?? DEFAULT_PAYMENT_FEE_PCT);
+  const paymentFeeFixed = Math.max(0, rule?.paymentFeeFixed ?? DEFAULT_PAYMENT_FEE_FIXED);
+  const targetFloorPct = Math.max(0, rule?.targetMarginFloorPct ?? DEFAULT_TARGET_FLOOR_PCT);
   const rounding: RoundingMode = rule?.rounding ?? '.99';
 
-  const baseUnitCost = roundMoney(variant.unitCost * (1 + (shock.costChangePct ?? 0) / 100));
+  const baseUnitCost = roundMoney(
+    Math.max(0, variant.unitCost * (1 + (shock.costChangePct ?? 0) / 100)),
+  );
   const fxMultiplier = resolveFxMultiplier(
     supplierCurrency,
     fxRates,
     rule?.fxRateOverride ?? null,
     shock.fxShockPct ?? 0,
   );
-  const landedCost = computeLandedCost(baseUnitCost, fxMultiplier, dutyPct, freightFixed, freightPct);
+  const landedCost = computeLandedCost(
+    baseUnitCost,
+    fxMultiplier,
+    dutyPct,
+    freightFixed,
+    freightPct,
+    fxBufferPct,
+  );
+  const breakEvenPrice = computeBreakEvenPrice(landedCost, paymentFeePct, paymentFeeFixed);
   const netRevenue = computeNetRevenue(variant.price, paymentFeePct, paymentFeeFixed);
   const netMarginPct = computeNetMarginPct(variant.price, landedCost, paymentFeePct, paymentFeeFixed);
 
@@ -199,7 +291,20 @@ export function evaluateVariantMargin(
     safePrice !== null && status !== 'healthy' && safePrice > variant.price ? safePrice : null;
   const priceDelta = recommendedPrice !== null ? roundMoney(recommendedPrice - variant.price) : null;
 
-  const monthlyUnits = variant.monthlyUnits ?? DEFAULT_MONTHLY_UNITS;
+  const lowestPrice30d =
+    variant.lowestPrice30d !== undefined &&
+    variant.lowestPrice30d !== null &&
+    Number.isFinite(variant.lowestPrice30d)
+      ? roundMoney(variant.lowestPrice30d)
+      : null;
+  const omnibus = computeOmnibusCompliance(
+    variant.price,
+    variant.compareAtPrice,
+    lowestPrice30d,
+    recommendedPrice ?? variant.price,
+  );
+
+  const monthlyUnits = Math.max(1, variant.monthlyUnits ?? DEFAULT_MONTHLY_UNITS);
   const currentUnitProfit = netRevenue - landedCost;
   const targetUnitProfit =
     recommendedPrice !== null
@@ -222,16 +327,22 @@ export function evaluateVariantMargin(
     supplierCurrency,
     baseUnitCost,
     fxMultiplier: Math.round(fxMultiplier * 10000) / 10000,
+    fxBufferPct,
     dutyPct,
     freightFixed,
     freightPct,
     landedCost,
+    breakEvenPrice,
     netRevenue,
     netMarginPct,
     targetFloorPct,
     recommendedPrice,
     priceDelta,
     status,
+    lowestPrice30d,
+    omnibusViolation: omnibus.omnibusViolation,
+    omnibusExcessDelta: omnibus.omnibusExcessDelta,
+    omnibusSafeCompareAt: omnibus.omnibusSafeCompareAt,
     monthlyUnits,
     monthlyBleed,
     projectedMonthlyProfitGain,

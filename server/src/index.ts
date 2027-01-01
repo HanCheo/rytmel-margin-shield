@@ -165,7 +165,7 @@ function errorStatus(err: unknown): number {
 app.get('/api/health', (_req, res) => {
   res.json({
     ok: true,
-    service: 'inkbevel-margin-shield',
+    service: 'inkbevel-margin',
     storage: store.backend,
     time: new Date().toISOString(),
   });
@@ -177,7 +177,7 @@ app.get('/privacy', (_req, res) => {
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Inkbevel Margin Shield — Privacy Policy</title>
+  <title>Inkbevel Margin — Privacy Policy</title>
   <style>
     body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; margin: 0; background: #faf8f4; color: #102019; line-height: 1.65; }
     main { max-width: 720px; margin: 40px auto; padding: 32px; background: #ffffff; border: 1px solid #e3ddd0; border-radius: 12px; }
@@ -189,18 +189,18 @@ app.get('/privacy', (_req, res) => {
 </head>
 <body>
   <main>
-    <h1>Inkbevel Margin Shield — Privacy Policy</h1>
+    <h1>Inkbevel Margin — Privacy Policy</h1>
     <p>Effective date: 2026-01-01 · <a href="https://inkbevel.com">inkbevel.com</a> · Support: <a href="mailto:support@inkbevel.com">support@inkbevel.com</a></p>
-    <p>Inkbevel Margin Shield calculates landed costs, tariff/FX margin risk, and safe repricing updates for Shopify merchants.</p>
+    <p>Inkbevel Margin calculates landed costs, tariff and FX margin risk, EU Omnibus 30-day lowest-price compliance, and safe repricing updates for Shopify merchants.</p>
     <h2>Data Stored</h2>
     <ul>
-      <li>Shopify shop domain (<code>*.myshopify.com</code>) and expiring offline OAuth tokens.</li>
-      <li>Merchant-configured landed-cost rules and pre-change rollback snapshots.</li>
+      <li>Shopify store domain (<code>*.myshopify.com</code>) and encrypted store access credentials.</li>
+      <li>Merchant-configured landed-cost rules, rolling 30-day lowest product prices, and pre-change rollback snapshots (paid plans only; Free Audit stores zero catalog snapshots).</li>
     </ul>
     <h2>Customer Personal Data</h2>
-    <p>Inkbevel Margin Shield does <strong>not</strong> collect, read, or store Shopify customer personal data. The standalone Free CSV Margin Risk Audit runs 100% client-side in the merchant browser with zero file upload.</p>
+    <p>Inkbevel Margin does <strong>not</strong> collect, read, or store Shopify customer personal data. The standalone Free CSV Margin Risk Audit runs 100% locally in your browser with zero file upload.</p>
     <h2>Retention &amp; Deletion</h2>
-    <p>Rollback snapshots expire automatically per plan retention window (7–90 days). All shop data is deleted on <code>app/uninstalled</code> and <code>shop/redact</code> webhooks.</p>
+    <p>Rollback snapshots expire automatically per plan retention window (30–90 days on paid plans), and 30-day price history expires automatically after 30 days. All store data is deleted immediately when the app is uninstalled or upon store erasure request.</p>
   </main>
 </body>
 </html>`);
@@ -299,21 +299,25 @@ registerWebhook('/api/webhooks/shop-redact', async (shop) => {
 });
 
 registerWebhook('/api/webhooks/customers-data-request', async () => {
-  // No customer PII is stored by Inkbevel Margin Shield.
+  // No customer PII is stored by Inkbevel Margin.
 });
 
 registerWebhook('/api/webhooks/customers-redact', async () => {
-  // No customer PII is stored by Inkbevel Margin Shield.
+  // No customer PII is stored by Inkbevel Margin.
 });
 
 registerWebhook('/api/webhooks/products-create', async (shop) => {
-  if (!shop || !(await store.getShop(shop))) return;
-  await evaluateCatalogForShop(store, shop);
+  if (!shop) return;
+  const session = await store.getShop(shop);
+  if (!session || normalizePlan(session.plan) === 'free') return;
+  await evaluateCatalogForShop(store, shop, {}, undefined, session.plan);
 });
 
 registerWebhook('/api/webhooks/products-update', async (shop) => {
-  if (!shop || !(await store.getShop(shop))) return;
-  await evaluateCatalogForShop(store, shop);
+  if (!shop) return;
+  const session = await store.getShop(shop);
+  if (!session || normalizePlan(session.plan) === 'free') return;
+  await evaluateCatalogForShop(store, shop, {}, undefined, session.plan);
 });
 
 registerWebhook('/api/webhooks/app-subscriptions-update', async (shop) => {
@@ -357,8 +361,15 @@ app.get('/api/catalog/audit', async (req, res) => {
       extraDutyPct: Number(req.query.extraDutyPct ?? 0) || 0,
       fxShockPct: Number(req.query.fxShockPct ?? 0) || 0,
       extraFreightFixed: Number(req.query.extraFreightFixed ?? 0) || 0,
+      fxBufferPct: Number(req.query.fxBufferPct ?? 0) || 0,
     };
-    const result = await evaluateCatalogForShop(store, auth.shop, shock, auth.sessionToken);
+    const result = await evaluateCatalogForShop(
+      store,
+      auth.shop,
+      shock,
+      auth.sessionToken,
+      auth.plan,
+    );
     res.json({
       ...result,
       shop: auth.shop,
@@ -412,7 +423,8 @@ app.post('/api/rules', async (req, res) => {
         typeof body.fxRateOverride === 'number' && body.fxRateOverride > 0
           ? body.fxRateOverride
           : null,
-      dutyPct: Number(body.dutyPct) || 0,
+      fxBufferPct: Math.max(0, Number(body.fxBufferPct) || 0),
+      dutyPct: Math.max(0, Number(body.dutyPct) || 0),
       freightFixed: Number(body.freightFixed) || 0,
       freightPct: Number(body.freightPct) || 0,
       paymentFeePct: typeof body.paymentFeePct === 'number' ? body.paymentFeePct : 2.9,
@@ -575,5 +587,5 @@ if (fs.existsSync(webDistDir)) {
 }
 
 app.listen(PORT, () => {
-  console.log(`Inkbevel Margin Shield server listening on :${PORT} (storage=${store.backend})`);
+  console.log(`Inkbevel Margin server listening on :${PORT} (storage=${store.backend})`);
 });

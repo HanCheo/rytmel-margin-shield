@@ -28,6 +28,19 @@ function getEncryptionKey(): Buffer | null {
   return crypto.createHash('sha256').update(secret).digest();
 }
 
+function getDecryptionKeys(): Buffer[] {
+  const keys: Buffer[] = [];
+  const primary = process.env.TOKEN_ENCRYPTION_KEY?.trim() || '';
+  const legacy = process.env.SHOPIFY_API_SECRET?.trim() || '';
+  if (primary) {
+    keys.push(crypto.createHash('sha256').update(primary).digest());
+  }
+  if (legacy && legacy !== primary) {
+    keys.push(crypto.createHash('sha256').update(legacy).digest());
+  }
+  return keys;
+}
+
 function encryptSecret(plaintext: string): string {
   if (!plaintext || plaintext.startsWith(ENC_PREFIX)) return plaintext;
   const key = getEncryptionKey();
@@ -41,8 +54,8 @@ function encryptSecret(plaintext: string): string {
 
 export function decryptSecret(value: string): string {
   if (!value || !value.startsWith(ENC_PREFIX)) return value;
-  const key = getEncryptionKey();
-  if (!key) {
+  const keys = getDecryptionKeys();
+  if (keys.length === 0) {
     throw new Error(
       'Failed to decrypt stored Shopify token: TOKEN_ENCRYPTION_KEY or SHOPIFY_API_SECRET is not configured.',
     );
@@ -51,18 +64,22 @@ export function decryptSecret(value: string): string {
   if (parts.length !== 3 || parts.some((p) => !p)) {
     throw new Error('Failed to decrypt stored Shopify token: malformed ciphertext payload.');
   }
-  try {
-    const iv = Buffer.from(parts[0], 'hex');
-    const tag = Buffer.from(parts[1], 'hex');
-    const ciphertext = Buffer.from(parts[2], 'hex');
-    const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
-    decipher.setAuthTag(tag);
-    return Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString('utf8');
-  } catch (err) {
-    throw new Error(
-      `Failed to decrypt stored Shopify token: ${err instanceof Error ? err.message : 'authentication failed'}`,
-    );
+  const iv = Buffer.from(parts[0], 'hex');
+  const tag = Buffer.from(parts[1], 'hex');
+  const ciphertext = Buffer.from(parts[2], 'hex');
+  let lastErr: unknown = null;
+  for (const key of keys) {
+    try {
+      const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
+      decipher.setAuthTag(tag);
+      return Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString('utf8');
+    } catch (err) {
+      lastErr = err;
+    }
   }
+  throw new Error(
+    `Failed to decrypt stored Shopify token: ${lastErr instanceof Error ? lastErr.message : 'authentication failed'}`,
+  );
 }
 
 function parseFirestoreTimestampMs(val: unknown): number | null {
@@ -501,7 +518,15 @@ class FirestoreStore implements Store {
 
   async listShops(): Promise<ShopSession[]> {
     const snap = await this.db.collection('shops').get();
-    return snap.docs.map((d) => this.decryptShop(d.data() as ShopSession));
+    const sessions: ShopSession[] = [];
+    for (const doc of snap.docs) {
+      try {
+        sessions.push(this.decryptShop(doc.data() as ShopSession));
+      } catch (err) {
+        console.error(`[store] Skipping shop doc ${doc.id} due to decrypt failure:`, err);
+      }
+    }
+    return sessions;
   }
 
   async deleteShopData(shop: string): Promise<void> {
@@ -516,10 +541,12 @@ class FirestoreStore implements Store {
     ]);
     for (const d of rulesSnap.docs) refs.push(d.ref);
     for (const d of historySnap.docs) refs.push(d.ref);
-    for (const d of jobsSnap.docs) {
-      const chunksSnap = await d.ref.collection('chunks').get();
-      for (const c of chunksSnap.docs) refs.push(c.ref);
-      refs.push(d.ref);
+    const chunkSnaps = await Promise.all(
+      jobsSnap.docs.map((d) => d.ref.collection('chunks').get()),
+    );
+    for (let i = 0; i < jobsSnap.docs.length; i++) {
+      for (const c of chunkSnaps[i].docs) refs.push(c.ref);
+      refs.push(jobsSnap.docs[i].ref);
     }
     await this.commitDeleteRefs(refs);
   }
@@ -611,10 +638,8 @@ class FirestoreStore implements Store {
       .gzipSync(Buffer.from(JSON.stringify(snapshots), 'utf8'), { level: 6 })
       .toString('base64');
 
-    const staleChunks = await jobRef.collection('chunks').get();
-    if (!staleChunks.empty) {
-      await this.commitDeleteRefs(staleChunks.docs.map((d) => d.ref));
-    }
+    const existingChunks = await jobRef.collection('chunks').get();
+    let newChunkCount = 0;
 
     if (compressedAll.length <= SNAPSHOT_INLINE_B64_LIMIT) {
       await jobRef.set({
@@ -635,6 +660,7 @@ class FirestoreStore implements Store {
             .toString('base64'),
         });
       }
+      newChunkCount = chunkPayloads.length;
       for (let i = 0; i < chunkPayloads.length; i += FIRESTORE_BATCH_LIMIT) {
         const batch = this.db.batch();
         for (const chunk of chunkPayloads.slice(i, i + FIRESTORE_BATCH_LIMIT)) {
@@ -654,10 +680,26 @@ class FirestoreStore implements Store {
       });
     }
 
+    // Delete only obsolete chunks after the new job doc has committed
+    if (!existingChunks.empty) {
+      const staleRefs = existingChunks.docs
+        .filter((d) => {
+          const data: unknown = d.data();
+          const rawIdx =
+            data && typeof data === 'object' && 'index' in data ? data.index : Number.NaN;
+          const idx = Number(rawIdx);
+          return !Number.isFinite(idx) || idx >= newChunkCount;
+        })
+        .map((d) => d.ref);
+      if (staleRefs.length > 0) {
+        await this.commitDeleteRefs(staleRefs);
+      }
+    }
+
     const metaSnap = await this.db
       .collection('job_snapshots')
       .where('shop', '==', job.shop)
-      .select('id', 'createdAt', 'expiresAt', 'snapshotsCount')
+      .select('id', 'createdAt', 'expiresAt', 'snapshotsCount', 'chunkCount')
       .get();
     const metas: JobPruneMeta[] = metaSnap.docs.map((doc) => {
       const d = doc.data() as {
@@ -665,12 +707,19 @@ class FirestoreStore implements Store {
         createdAt?: string;
         expiresAt?: string;
         snapshotsCount?: number;
+        chunkCount?: number;
       };
+      const rowCount =
+        typeof d.snapshotsCount === 'number' && Number.isFinite(d.snapshotsCount)
+          ? d.snapshotsCount
+          : Number(d.chunkCount ?? 0) > 0
+            ? Number(d.chunkCount) * SNAPSHOT_CHUNK_ROWS
+            : 1;
       return {
         id: d.id ? String(d.id) : doc.id,
         createdAt: String(d.createdAt ?? ''),
         expiresAt: String(d.expiresAt ?? ''),
-        rowCount: Number(d.snapshotsCount ?? 0),
+        rowCount,
       };
     });
     const { removeIds } = pruneJobMetasByPlan(metas, plan);

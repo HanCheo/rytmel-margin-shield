@@ -37,12 +37,12 @@
   <body>
     <header class="topbar">
       <div class="container topbar-inner">
-        <a class="brand" href="../" aria-label="Inkbevel Margin home">
+        <a class="brand" href="../" aria-label="Inkbevel Margin home" data-i18n-aria-label="aria_home">
           <img src="../favicon.svg" alt="" width="30" height="30" class="brand-mark" />
           <span class="brand-name">Inkbevel Margin</span>
         </a>
         <div class="topbar-actions">
-          <div class="lang-toggle" role="group" aria-label="Language">
+          <div class="lang-toggle" role="group" aria-label="Language" data-i18n-aria-label="aria_lang">
             <button type="button" class="lang-btn is-active" data-lang="en" aria-pressed="true">EN</button>
             <button type="button" class="lang-btn" data-lang="ko" aria-pressed="false">한국어</button>
           </div>
@@ -154,7 +154,9 @@
             s6_h: '6. Contact',
             s6_p: 'For privacy inquiries, security reports, or data deletion verification, email',
             footer_audit: 'Free CSV Audit',
-            footer_demo: 'Embedded App Demo'
+            footer_demo: 'Embedded App Demo',
+            aria_home: 'Inkbevel Margin home',
+            aria_lang: 'Language'
           },
           ko: {
             doc_title: '개인정보 처리방침 — Inkbevel Margin',
@@ -178,7 +180,9 @@
             s6_h: '6. 문의처',
             s6_p: '개인정보 문의, 보안 제보 또는 데이터 삭제 확인은 다음 이메일로 연락해 주세요:',
             footer_audit: '무료 CSV 진단',
-            footer_demo: '임베디드 앱 데모'
+            footer_demo: '임베디드 앱 데모',
+            aria_home: 'Inkbevel Margin 홈',
+            aria_lang: '언어 선택'
           }
         };
 
@@ -217,6 +221,10 @@
           document.querySelectorAll('[data-i18n]').forEach(function (el) {
             var k = el.getAttribute('data-i18n');
             if (k && dict[k]) el.textContent = dict[k];
+          });
+          document.querySelectorAll('[data-i18n-aria-label]').forEach(function (el) {
+            var k = el.getAttribute('data-i18n-aria-label');
+            if (k && dict[k]) el.setAttribute('aria-label', dict[k]);
           });
           document.querySelectorAll('a[href^="../"]').forEach(function (link) {
             var raw = link.getAttribute('href') || '';

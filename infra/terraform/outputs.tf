@@ -9,6 +9,6 @@ output "artifact_registry_repository" {
 }
 
 output "scheduler_job_name" {
-  description = "Cloud Scheduler job triggering /api/cron/tick"
-  value       = google_cloud_scheduler_job.margin_tick.name
+  description = "Cloud Scheduler job triggering /api/cron/tick (created once app_host is set)"
+  value       = length(google_cloud_scheduler_job.margin_tick) > 0 ? google_cloud_scheduler_job.margin_tick[0].name : null
 }

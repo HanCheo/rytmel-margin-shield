@@ -294,20 +294,21 @@ resource "google_cloud_run_v2_service_iam_member" "scheduler_invoker" {
 }
 
 resource "google_cloud_scheduler_job" "margin_tick" {
+  count            = var.app_host != "" ? 1 : 0
   project          = var.project_id
   region           = var.region
   name             = "${var.service_name}-tick"
   description      = "Triggers isolated per-store FX and margin-floor evaluation"
   schedule         = var.scheduler_cron
   time_zone        = "Etc/UTC"
-  attempt_deadline = "300s"
+  attempt_deadline = "240s"
 
   http_target {
     http_method = "POST"
     uri         = "${google_cloud_run_v2_service.app.uri}/api/cron/tick"
     oidc_token {
       service_account_email = google_service_account.scheduler.email
-      audience              = var.app_host != "" ? var.app_host : google_cloud_run_v2_service.app.uri
+      audience              = var.app_host
     }
   }
 

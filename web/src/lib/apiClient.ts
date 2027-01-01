@@ -22,9 +22,12 @@ import {
   PLAN_LIMITS,
 } from './demoData';
 import {
+  currencyDecimals,
+  defaultPaymentFeeFixed,
   evaluateVariantMargin,
   matchCostRule,
   parseSupplierCsv,
+  roundCurrency,
   roundMoney,
 } from './landedCost';
 
@@ -221,6 +224,7 @@ export async function previewSupplierCsv(csvText: string): Promise<SupplierDiffR
         currentPrice: null,
         compareAtPrice: null,
         priorUnitCost: null,
+        priorUnitCostCurrency: null,
         nextUnitCost: row.nextUnitCost,
         priorLandedCost: null,
         nextLandedCost: null,
@@ -234,6 +238,7 @@ export async function previewSupplierCsv(csvText: string): Promise<SupplierDiffR
     }
 
     matchedCount++;
+    const shopCurrency = (fx.base || 'USD').toUpperCase();
     const matchedRule = matchCostRule(variant, demoRules);
     const ruleCurrency = matchedRule?.supplierCurrency
       ? matchedRule.supplierCurrency.toUpperCase()
@@ -241,6 +246,7 @@ export async function previewSupplierCsv(csvText: string): Promise<SupplierDiffR
     const rowCurrency = row.currency ? row.currency.toUpperCase() : '';
     const currencyMismatch = Boolean(rowCurrency && ruleCurrency && rowCurrency !== ruleCurrency);
     const before = evaluateVariantMargin(variant, demoRules, fx);
+    const defaultFeeFixed = defaultPaymentFeeFixed(shopCurrency);
     let effectiveRules = demoRules;
     if (rowCurrency && rowCurrency !== before.supplierCurrency) {
       if (before.appliedRuleId) {
@@ -264,7 +270,7 @@ export async function previewSupplierCsv(csvText: string): Promise<SupplierDiffR
             freightFixed: 0,
             freightPct: 0,
             paymentFeePct: 2.9,
-            paymentFeeFixed: 0.3,
+            paymentFeeFixed: defaultFeeFixed,
             targetMarginFloorPct: 35,
             rounding: '.99',
             autoApply: false,
@@ -275,13 +281,15 @@ export async function previewSupplierCsv(csvText: string): Promise<SupplierDiffR
         ];
       }
     }
+    const effectiveCostCurrency = rowCurrency || before.supplierCurrency;
+    const normalizedRowCost = roundCurrency(row.nextUnitCost, currencyDecimals(effectiveCostCurrency));
     const after = evaluateVariantMargin(
-      { ...variant, unitCost: row.nextUnitCost },
+      { ...variant, unitCost: normalizedRowCost, unitCostCurrency: effectiveCostCurrency },
       effectiveRules,
       fx,
     );
     const feePct = matchedRule?.paymentFeePct ?? 2.9;
-    const feeFixed = matchedRule?.paymentFeeFixed ?? 0.3;
+    const feeFixed = matchedRule?.paymentFeeFixed ?? defaultFeeFixed;
     const postRepriceMarginPct =
       after.recommendedPrice !== null && after.recommendedPrice > 0
         ? roundMoney(
@@ -290,6 +298,8 @@ export async function previewSupplierCsv(csvText: string): Promise<SupplierDiffR
               100,
           )
         : after.netMarginPct;
+    const priorUnitCostCurrency =
+      variant.unitCostCurrency?.trim().toUpperCase() || ruleCurrency || shopCurrency;
     items.push({
       sku: variant.sku,
       matched: true,
@@ -304,7 +314,8 @@ export async function previewSupplierCsv(csvText: string): Promise<SupplierDiffR
       currentPrice: variant.price,
       compareAtPrice: variant.compareAtPrice,
       priorUnitCost: variant.unitCost,
-      nextUnitCost: row.nextUnitCost,
+      priorUnitCostCurrency,
+      nextUnitCost: normalizedRowCost,
       priorLandedCost: before.landedCost,
       nextLandedCost: after.landedCost,
       priorMarginPct: before.netMarginPct,
@@ -342,6 +353,8 @@ export async function applyReprice(params: {
     throw new Error(`Batch exceeds ${limit} variants limit for ${PLAN_LIMITS[demoPlan].name}.`);
   }
 
+  const decimals = currencyDecimals(demoFxCache?.base ?? 'USD');
+  const tol = decimals === 0 ? 0.5 : 0.005;
   const byVariant = new Map(demoCatalog.map((v) => [v.variantId, v]));
   const snapshots = params.proposals.map((p) => {
     const v = byVariant.get(p.variantId);
@@ -349,7 +362,7 @@ export async function applyReprice(params: {
     const priorCompareAtPrice = v ? v.compareAtPrice : p.priorCompareAtPrice;
     const priorUnitCost = v ? v.unitCost : p.priorUnitCost;
     const normalizedCompareAt =
-      p.nextCompareAtPrice !== null && p.nextCompareAtPrice <= p.nextPrice + 0.005
+      p.nextCompareAtPrice !== null && p.nextCompareAtPrice <= p.nextPrice + tol
         ? null
         : p.nextCompareAtPrice;
 
@@ -358,7 +371,7 @@ export async function applyReprice(params: {
       v.compareAtPrice = normalizedCompareAt;
       if (v.lowestPrice30d === undefined || v.lowestPrice30d === null) {
         v.lowestPrice30d = p.nextPrice;
-      } else if (p.nextPrice < priorPrice - 0.005) {
+      } else if (p.nextPrice < priorPrice - tol) {
         v.lowestPrice30d = Math.min(v.lowestPrice30d, p.nextPrice);
       }
       if (params.updateUnitCost) {

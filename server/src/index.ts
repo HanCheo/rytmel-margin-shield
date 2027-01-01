@@ -11,6 +11,7 @@ import {
   runSchedulerTick,
 } from './engine.js';
 import { getFxRates } from './fx.js';
+import { defaultPaymentFeeFixed } from './landedCost.js';
 import {
   createShopifySubscription,
   ensureShopSessionViaTokenExchange,
@@ -46,7 +47,7 @@ const app = express();
 app.set('trust proxy', 1);
 
 // Raw body required for Shopify HMAC-SHA256 webhook verification
-app.use('/api/webhooks', express.raw({ type: 'application/json' }));
+app.use('/api/webhooks', express.raw({ type: 'application/json', limit: '2mb' }));
 app.use(express.json({ limit: '2mb' }));
 
 function isAllowedOrigin(origin: string | undefined): boolean {
@@ -460,12 +461,29 @@ function registerWebhook(
   });
 }
 
+async function deleteShopDataWithinWebhookWindow(shop: string): Promise<void> {
+  if (!shop) return;
+  const deletion = store.deleteShopData(shop).catch((err) => {
+    console.error(`[webhook] Background deleteShopData failed for ${shop}:`, err);
+  });
+  let timer: NodeJS.Timeout | undefined;
+  const timeoutPromise = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, 3_500);
+  });
+  await Promise.race([
+    deletion.finally(() => {
+      clearTimeout(timer);
+    }),
+    timeoutPromise,
+  ]);
+}
+
 registerWebhook('/api/webhooks/uninstalled', async (shop) => {
-  if (shop) await store.deleteShopData(shop);
+  await deleteShopDataWithinWebhookWindow(shop);
 });
 
 registerWebhook('/api/webhooks/shop-redact', async (shop) => {
-  if (shop) await store.deleteShopData(shop);
+  await deleteShopDataWithinWebhookWindow(shop);
 });
 
 registerWebhook('/api/webhooks/customers-data-request', async () => {
@@ -597,26 +615,105 @@ app.post('/api/rules', async (req, res) => {
       );
     }
 
+    const allowedScopes: Record<string, true> = {
+      all: true,
+      vendor: true,
+      productType: true,
+      tag: true,
+    };
+    const allowedRoundings: Record<string, true> = {
+      '.99': true,
+      '.95': true,
+      '.00': true,
+      none: true,
+    };
+    const scopeType = body.scopeType ?? 'all';
+    if (!allowedScopes[scopeType]) {
+      throw new PlanLimitError('Invalid scopeType.', 'INVALID_RULE', 400);
+    }
+    const rounding = body.rounding ?? '.99';
+    if (!allowedRoundings[rounding]) {
+      throw new PlanLimitError('Invalid rounding mode.', 'INVALID_RULE', 400);
+    }
+    const supplierCurrency = String(body.supplierCurrency || 'USD').trim().toUpperCase();
+    if (!/^[A-Z]{3}$/.test(supplierCurrency)) {
+      throw new PlanLimitError('Invalid 3-letter supplierCurrency.', 'INVALID_RULE', 400);
+    }
+
+    const session = auth.mode === 'live' ? await store.getShop(auth.shop) : null;
+    const shopCurrency = session?.currencyCode || 'USD';
+
+    const parseBoundNum = (
+      raw: unknown,
+      fallback: number,
+      field: string,
+      min: number,
+      max: number,
+    ): number => {
+      if (raw === undefined || raw === null || raw === '') return fallback;
+      const n = Number(raw);
+      if (!Number.isFinite(n) || n < min || n > max) {
+        throw new PlanLimitError(
+          `Invalid ${field}: must be a finite number between ${min} and ${max}.`,
+          'INVALID_RULE',
+          400,
+        );
+      }
+      return n;
+    };
+
+    let fxRateOverride: number | null = null;
+    if (body.fxRateOverride !== undefined && body.fxRateOverride !== null && (body.fxRateOverride as unknown) !== '') {
+      const ov = Number(body.fxRateOverride);
+      if (!Number.isFinite(ov) || ov <= 0) {
+        throw new PlanLimitError('Invalid fxRateOverride: must be a positive number.', 'INVALID_RULE', 400);
+      }
+      fxRateOverride = ov;
+    }
+
+    const fxBufferPct = parseBoundNum(body.fxBufferPct, 0, 'fxBufferPct', 0, 50);
+    const dutyPct = parseBoundNum(body.dutyPct, 0, 'dutyPct', 0, 300);
+    const freightFixed = parseBoundNum(body.freightFixed, 0, 'freightFixed', 0, 1_000_000);
+    const freightPct = parseBoundNum(body.freightPct, 0, 'freightPct', 0, 200);
+    const paymentFeePct = parseBoundNum(body.paymentFeePct, 2.9, 'paymentFeePct', 0, 98.9);
+    const paymentFeeFixed = parseBoundNum(
+      body.paymentFeeFixed,
+      defaultPaymentFeeFixed(shopCurrency),
+      'paymentFeeFixed',
+      0,
+      1_000_000,
+    );
+    const targetMarginFloorPct = parseBoundNum(
+      body.targetMarginFloorPct,
+      35,
+      'targetMarginFloorPct',
+      0,
+      95,
+    );
+    if (paymentFeePct + targetMarginFloorPct >= 99) {
+      throw new PlanLimitError(
+        'Payment fee % + target margin floor % must be less than 99%.',
+        'INVALID_RULE',
+        400,
+      );
+    }
+
     const rule: CostRule = {
       id: requestedId ?? `rule_${crypto.randomUUID()}`,
       shop: auth.shop,
       name: String(body.name || 'Untitled Landed Cost Rule').slice(0, 120),
-      scopeType: body.scopeType ?? 'all',
-      scopeValue: String(body.scopeValue ?? '').slice(0, 120),
-      supplierCurrency: String(body.supplierCurrency || 'USD').toUpperCase().slice(0, 3),
-      fxRateOverride:
-        typeof body.fxRateOverride === 'number' && body.fxRateOverride > 0
-          ? body.fxRateOverride
-          : null,
-      fxBufferPct: Math.max(0, Number(body.fxBufferPct) || 0),
-      dutyPct: Math.max(0, Number(body.dutyPct) || 0),
-      freightFixed: Number(body.freightFixed) || 0,
-      freightPct: Number(body.freightPct) || 0,
-      paymentFeePct: typeof body.paymentFeePct === 'number' ? body.paymentFeePct : 2.9,
-      paymentFeeFixed: typeof body.paymentFeeFixed === 'number' ? body.paymentFeeFixed : 0.3,
-      targetMarginFloorPct:
-        typeof body.targetMarginFloorPct === 'number' ? body.targetMarginFloorPct : 35,
-      rounding: body.rounding ?? '.99',
+      scopeType,
+      scopeValue: scopeType === 'all' ? '' : String(body.scopeValue ?? '').slice(0, 120),
+      supplierCurrency,
+      fxRateOverride,
+      fxBufferPct,
+      dutyPct,
+      freightFixed,
+      freightPct,
+      paymentFeePct,
+      paymentFeeFixed,
+      targetMarginFloorPct,
+      rounding,
       autoApply: Boolean(body.autoApply),
       enabled: body.enabled !== false,
       updatedAt: new Date().toISOString(),
@@ -728,10 +825,20 @@ app.post('/api/billing/subscribe', async (req, res) => {
       return;
     }
     const token = await getValidAccessToken(store, auth.shop, auth.sessionToken);
-    const shopMeta = await fetchShopMeta(auth.shop, token).catch(() => ({
-      currencyCode: 'USD',
-      partnerDevelopment: false,
-    }));
+    const billingTestEnv = process.env.SHOPIFY_BILLING_TEST;
+    let shopMeta: { currencyCode: string; partnerDevelopment: boolean };
+    try {
+      shopMeta = await fetchShopMeta(auth.shop, token);
+    } catch (metaErr) {
+      if (billingTestEnv === 'false') {
+        console.error(`[billing] fetchShopMeta failed in live billing mode for ${auth.shop}:`, metaErr);
+        res.status(503).json({
+          error: 'Unable to verify store billing mode with Shopify. Please retry shortly.',
+        });
+        return;
+      }
+      shopMeta = { currencyCode: 'USD', partnerDevelopment: false };
+    }
     const apiKey = process.env.SHOPIFY_API_KEY?.trim() ?? '';
     const shopHandle = auth.shop.replace(/\.myshopify\.com$/i, '');
     const returnUrl = apiKey

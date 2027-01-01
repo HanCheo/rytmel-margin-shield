@@ -1,7 +1,13 @@
 import { Download, Globe, Lock } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { formatCurrencyAmount, formatPct, t, type Lang } from '../lib/i18n';
-import { applyRounding, currencyDecimals, roundMoney } from '../lib/landedCost';
+import {
+  applyRounding,
+  currencyDecimals,
+  defaultPaymentFeeFixed,
+  roundCurrency,
+  roundMoney,
+} from '../lib/landedCost';
 import type { CostRule, FxRates, MarginEvaluation, PlanLimits, RoundingMode } from '../types';
 
 interface MarketConfig {
@@ -72,8 +78,19 @@ const FALLBACK_FX: Record<string, number> = {
   USD: 1,
   EUR: 0.92,
   GBP: 0.79,
+  CNY: 7.25,
   JPY: 155.2,
   CAD: 1.38,
+  AUD: 1.54,
+  KRW: 1395,
+  CHF: 0.88,
+  MXN: 17.8,
+  SEK: 10.6,
+  NOK: 10.9,
+  DKK: 6.87,
+  SGD: 1.34,
+  HKD: 7.81,
+  NZD: 1.67,
 };
 
 interface MarketsPanelProps {
@@ -100,17 +117,7 @@ function formatLocalPrice(value: number | null, market: MarketConfig): string {
 }
 
 function applyMarketRounding(rawLocal: number, mode: RoundingMode, decimals: 0 | 2): number {
-  if (!Number.isFinite(rawLocal) || rawLocal <= 0) return 0;
-  if (decimals === 0) {
-    if (mode === 'none') return Math.round(rawLocal);
-    if (mode === '.00') return Math.ceil(rawLocal / 100) * 100;
-    if (mode === '.95') return Math.ceil(rawLocal / 50) * 50;
-    // .99 equivalent for JPY: round up to X90 (e.g. 14,990)
-    const ceilHundred = Math.ceil((rawLocal + 10) / 100) * 100;
-    const candidate = ceilHundred - 10;
-    return candidate >= rawLocal ? candidate : candidate + 100;
-  }
-  return applyRounding(rawLocal, mode);
+  return applyRounding(rawLocal, mode, decimals);
 }
 
 function computeMarketMarginPct(
@@ -151,8 +158,9 @@ function solveLocalSafePrice(params: {
     feePct,
     feeFixed,
   );
-  if (checkMargin + 0.005 < floorPct && rounding !== 'none') {
-    roundedLocal = decimals === 0 ? roundedLocal + 100 : roundMoney(roundedLocal + 1);
+  if (checkMargin + 0.0001 < floorPct) {
+    const step = rounding === 'none' ? (decimals === 0 ? 1 : 0.01) : decimals === 0 ? 100 : 1;
+    roundedLocal = roundCurrency(roundedLocal + step, decimals);
   }
   return roundedLocal;
 }
@@ -214,12 +222,13 @@ export function MarketsPanel({
       for (const ev of evaluations) {
         const rule = ev.appliedRuleId ? ruleById.get(ev.appliedRuleId) : null;
         const feePct = rule?.paymentFeePct ?? 2.9;
-        const feeFixed = rule?.paymentFeeFixed ?? 0.3;
-        const marketLandedUsd = roundMoney(
+        const feeFixed = rule?.paymentFeeFixed ?? defaultPaymentFeeFixed(storeCurrency);
+        const marketLandedUsd = roundCurrency(
           ev.landedCost +
             ev.baseUnitCost * ev.fxMultiplier * (1 + ev.fxBufferPct / 100) * (m.dutySurchargePct / 100),
+          storeDecimals,
         );
-        const currentLocal = applyMarketRounding(ev.variant.price * fxRate, 'none', m.decimals);
+        const currentLocal = roundCurrency(ev.variant.price * fxRate, m.decimals);
         const currentMargin = computeMarketMarginPct(
           ev.variant.price,
           marketLandedUsd,
@@ -267,23 +276,17 @@ export function MarketsPanel({
       .map((ev) => {
         const rule = ev.appliedRuleId ? ruleById.get(ev.appliedRuleId) : null;
         const feePct = rule?.paymentFeePct ?? 2.9;
-        const feeFixed = rule?.paymentFeeFixed ?? 0.3;
-        const marketLandedUsd = roundMoney(
+        const feeFixed = rule?.paymentFeeFixed ?? defaultPaymentFeeFixed(storeCurrency);
+        const marketLandedUsd = roundCurrency(
           ev.landedCost +
             ev.baseUnitCost *
               ev.fxMultiplier *
               (1 + ev.fxBufferPct / 100) *
               (activeMarket.dutySurchargePct / 100),
+          storeDecimals,
         );
-        const marketLandedLocal =
-          activeMarket.decimals === 0
-            ? Math.round(marketLandedUsd * fxRate)
-            : roundMoney(marketLandedUsd * fxRate);
-
-        const currentLocal =
-          activeMarket.decimals === 0
-            ? Math.round(ev.variant.price * fxRate)
-            : roundMoney(ev.variant.price * fxRate);
+        const marketLandedLocal = roundCurrency(marketLandedUsd * fxRate, activeMarket.decimals);
+        const currentLocal = roundCurrency(ev.variant.price * fxRate, activeMarket.decimals);
 
         const currentMarginPct = computeMarketMarginPct(
           ev.variant.price,
@@ -314,8 +317,9 @@ export function MarketsPanel({
               ? Math.round(ev.variant.compareAtPrice * fxRate)
               : roundMoney(ev.variant.compareAtPrice * fxRate)
             : null;
+        const localTol = activeMarket.decimals === 0 ? 0.5 : 0.005;
         const compareAtLocal =
-          rawCompareAtLocal !== null && rawCompareAtLocal > recommendedLocal + 0.005
+          rawCompareAtLocal !== null && rawCompareAtLocal > recommendedLocal + localTol
             ? rawCompareAtLocal
             : null;
         const projectedMarginPct = computeMarketMarginPct(
@@ -325,8 +329,9 @@ export function MarketsPanel({
           feePct,
           feeFixed,
         );
+        const displayMarginPct = Math.abs(currentMarginPct) < 0.05 ? 0 : currentMarginPct;
         const status: 'loss' | 'below_floor' | 'healthy' =
-          currentMarginPct < 0
+          displayMarginPct < 0
             ? 'loss'
             : currentMarginPct < ev.targetFloorPct
               ? 'below_floor'
@@ -353,38 +358,53 @@ export function MarketsPanel({
 
   function handleExportCsv() {
     if (!limits.allowMultiMarket) return;
-    const headers = [
-      'Handle',
-      'Title',
-      'Option1 Name',
-      'Option1 Value',
+    const optionParts = rows.map((r) => {
+      const rawTitle = (r.ev.variant.variantTitle || '').trim();
+      if (!rawTitle || rawTitle === 'Default Title') return ['Default Title'];
+      return rawTitle
+        .split(' / ')
+        .map((part) => part.trim())
+        .filter(Boolean)
+        .slice(0, 3);
+    });
+    const maxOptions = optionParts.reduce((max, parts) => Math.max(max, parts.length), 1);
+    const headers = ['Handle', 'Title', 'Option1 Name', 'Option1 Value'];
+    if (maxOptions >= 2) headers.push('Option2 Name', 'Option2 Value');
+    if (maxOptions >= 3) headers.push('Option3 Name', 'Option3 Value');
+    headers.push(
       'Variant SKU',
       'Variant Price',
       'Variant Compare At Price',
       `Price / ${activeMarket.name}`,
       `Compare At Price / ${activeMarket.name}`,
-    ];
+    );
     const lines = [headers.map(csvEscape).join(',')];
-    for (const r of rows) {
-      const hasCustomOption =
-        Boolean(r.ev.variant.variantTitle) && r.ev.variant.variantTitle !== 'Default Title';
-      lines.push(
-        [
-          r.ev.variant.handle,
-          r.ev.variant.productTitle,
-          hasCustomOption ? 'Option' : 'Title',
-          r.ev.variant.variantTitle || 'Default Title',
-          r.ev.variant.sku,
-          r.ev.variant.price.toFixed(storeDecimals),
-          r.ev.variant.compareAtPrice !== null
-            ? r.ev.variant.compareAtPrice.toFixed(storeDecimals)
-            : '',
-          r.recommendedLocal.toFixed(activeMarket.decimals),
-          r.compareAtLocal !== null ? r.compareAtLocal.toFixed(activeMarket.decimals) : '',
-        ]
-          .map(csvEscape)
-          .join(','),
+    for (let idx = 0; idx < rows.length; idx++) {
+      const r = rows[idx];
+      const parts = optionParts[idx];
+      const isDefault = parts.length === 1 && parts[0] === 'Default Title';
+      const cols: Array<string | number> = [
+        r.ev.variant.handle,
+        r.ev.variant.productTitle,
+        isDefault ? 'Title' : 'Option 1',
+        parts[0] ?? 'Default Title',
+      ];
+      if (maxOptions >= 2) {
+        cols.push(parts[1] ? 'Option 2' : '', parts[1] ?? '');
+      }
+      if (maxOptions >= 3) {
+        cols.push(parts[2] ? 'Option 3' : '', parts[2] ?? '');
+      }
+      cols.push(
+        r.ev.variant.sku,
+        r.ev.variant.price.toFixed(storeDecimals),
+        r.ev.variant.compareAtPrice !== null
+          ? r.ev.variant.compareAtPrice.toFixed(storeDecimals)
+          : '',
+        r.recommendedLocal.toFixed(activeMarket.decimals),
+        r.compareAtLocal !== null ? r.compareAtLocal.toFixed(activeMarket.decimals) : '',
       );
+      lines.push(cols.map(csvEscape).join(','));
     }
     const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
@@ -451,7 +471,7 @@ export function MarketsPanel({
         </div>
       )}
 
-      <div className="market-strip" role="tablist" aria-label="Select Shopify Market">
+      <div className="market-strip" role="tablist" aria-label={t(lang, 'aria_select_market')}>
         {marketSummaries.map(({ market, fxRate, needReprice, avgLiftPct }) => {
           const isActive = market.code === activeMarket.code;
           const marketLabel = t(lang, `mkt_${market.code}` as 'mkt_US' | 'mkt_EU' | 'mkt_UK' | 'mkt_JP' | 'mkt_CA');
@@ -469,7 +489,7 @@ export function MarketsPanel({
                 <span className="market-tab-currency mono">{market.currency}</span>
               </div>
               <div className="market-tab-meta mono">
-                FX {fxRate.toFixed(market.decimals === 0 ? 1 : 3)} · VAT {market.vatPct}% · +{market.dutySurchargePct}% {t(lang, 'duty_meta')}
+                {t(lang, 'fx_short')} {fxRate.toFixed(market.decimals === 0 ? 1 : 3)} · VAT {market.vatPct}% · +{market.dutySurchargePct}% {t(lang, 'duty_meta')}
               </div>
               <div className="market-tab-foot">
                 <span className={needReprice > 0 ? 'val-warn mono' : 'val-good mono'}>
@@ -486,7 +506,7 @@ export function MarketsPanel({
         })}
       </div>
 
-      <div className="controls-row" aria-label="Active market tax and rounding parameters">
+      <div className="controls-row" aria-label={t(lang, 'aria_market_params')}>
         <div className="field">
           <label htmlFor="mkt-vat">{t(lang, 'lbl_vat')}</label>
           <input

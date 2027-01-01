@@ -2,6 +2,7 @@ import { FileSpreadsheet, Play, Upload } from 'lucide-react';
 import { useMemo, useState, type ChangeEvent } from 'react';
 import { SAMPLE_SUPPLIER_CSV } from '../lib/demoData';
 import { formatCurrencyAmount, formatPct, t, type Lang } from '../lib/i18n';
+import { currencyDecimals } from '../lib/landedCost';
 import type { RepriceProposalItem, SupplierDiffResponse } from '../types';
 
 interface SupplierCsvPanelProps {
@@ -44,7 +45,10 @@ export function SupplierCsvPanel({
     e.target.value = '';
   }
 
-  const proposals = useMemo<RepriceProposalItem[]>(() => {
+  const proposals = useMemo<
+    Array<RepriceProposalItem & { priorCostCurrency: string; nextCostCurrency: string }>
+  >(() => {
+    const tol = currencyDecimals(shopCurrency) === 0 ? 0.5 : 0.005;
     const actionable =
       diff?.items.filter(
         (i) =>
@@ -59,9 +63,10 @@ export function SupplierCsvPanel({
       .map((i) => {
         const nextPrice = i.recommendedPrice ?? i.currentPrice!;
         const nextCompareAtPrice =
-          i.compareAtPrice !== null && i.compareAtPrice <= nextPrice + 0.005
+          i.compareAtPrice !== null && i.compareAtPrice <= nextPrice + tol
             ? null
             : i.compareAtPrice;
+        const priorCostCurrency = i.priorUnitCostCurrency ?? i.ruleCurrency ?? shopCurrency;
         return {
           productId: i.productId!,
           variantId: i.variantId!,
@@ -75,20 +80,26 @@ export function SupplierCsvPanel({
           nextCompareAtPrice,
           priorUnitCost: i.priorUnitCost ?? i.nextUnitCost,
           nextUnitCost: i.nextUnitCost,
+          unitCostCurrency: i.supplierCurrency,
           priorMarginPct: i.priorMarginPct ?? 0,
           nextMarginPct: i.postRepriceMarginPct ?? i.nextMarginPct ?? 0,
           landedCost: i.nextLandedCost ?? i.nextUnitCost,
+          priorCostCurrency,
+          nextCostCurrency: i.supplierCurrency,
         };
       });
-  }, [diff, updateUnitCost]);
+  }, [diff, updateUnitCost, shopCurrency]);
 
   async function handleConfirmApplyDiff() {
     if (proposals.length === 0) return;
+    const payloadProposals: RepriceProposalItem[] = proposals.map(
+      ({ priorCostCurrency: _p, nextCostCurrency: _n, ...item }) => item,
+    );
     const ok = await onApplyProposals({
-      label: t(lang, 'job_label_supplier', { count: proposals.length }),
+      label: t(lang, 'job_label_supplier', { count: payloadProposals.length }),
       source: 'supplier_csv',
       updateUnitCost,
-      proposals,
+      proposals: payloadProposals,
     });
     if (!ok) return;
     setConfirmOpen(false);
@@ -198,8 +209,10 @@ export function SupplierCsvPanel({
                 </tr>
               </thead>
               <tbody>
-                {diff.items.map((item) => (
-                  <tr key={item.sku}>
+                {diff.items.map((item, idx) => {
+                  const priorCurr = item.priorUnitCostCurrency ?? item.ruleCurrency ?? shopCurrency;
+                  return (
+                  <tr key={`${item.sku}-${idx}`}>
                     <td className="mono">{item.sku}</td>
                     <td>
                       <div>{item.matched ? item.productTitle : t(lang, 'status_unmatched')}</div>
@@ -214,7 +227,7 @@ export function SupplierCsvPanel({
                     </td>
                     <td className="num mono">
                       {item.priorUnitCost !== null
-                        ? `${formatCurrencyAmount(item.priorUnitCost, item.supplierCurrency)} ${item.supplierCurrency}`
+                        ? `${formatCurrencyAmount(item.priorUnitCost, priorCurr)} ${priorCurr}`
                         : '—'}
                     </td>
                     <td className="num mono">
@@ -248,7 +261,8 @@ export function SupplierCsvPanel({
                       </span>
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -278,6 +292,7 @@ export function SupplierCsvPanel({
                       <th>{t(lang, 'th_product')}</th>
                       <th className="num">{t(lang, 'th_prior_price')}</th>
                       <th className="num">{t(lang, 'th_new_price')}</th>
+                      {updateUnitCost && <th className="num">{t(lang, 'th_cost_change')}</th>}
                       <th className="num">{t(lang, 'th_landed')}</th>
                       <th className="num">{t(lang, 'th_new_margin')}</th>
                     </tr>
@@ -293,6 +308,12 @@ export function SupplierCsvPanel({
                         <td className="num mono val-good">
                           {formatCurrencyAmount(p.nextPrice, shopCurrency)}
                         </td>
+                        {updateUnitCost && (
+                          <td className="num mono">
+                            {formatCurrencyAmount(p.priorUnitCost, p.priorCostCurrency)} →{' '}
+                            {formatCurrencyAmount(p.nextUnitCost, p.nextCostCurrency)}
+                          </td>
+                        )}
                         <td className="num mono">
                           {formatCurrencyAmount(p.landedCost, shopCurrency)}
                         </td>

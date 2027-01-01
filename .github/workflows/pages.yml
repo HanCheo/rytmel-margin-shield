@@ -1,4 +1,4 @@
-name: Deploy Inkbevel Margin Shield to GitHub Pages
+name: Deploy Inkbevel Margin to GitHub Pages
 
 on:
   push:

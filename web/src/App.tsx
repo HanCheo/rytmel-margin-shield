@@ -28,7 +28,7 @@ import {
   saveRule,
   subscribePlan,
 } from './lib/apiClient';
-import { roundMoney } from './lib/landedCost';
+import { computeOmnibusCompliance, roundMoney } from './lib/landedCost';
 import type {
   AuditResponse,
   BillingInterval,
@@ -48,22 +48,22 @@ const SHOCK_PRESETS: Array<{ id: string; label: string; shock: ShockParams }> = 
   {
     id: 'baseline',
     label: 'Baseline (0%)',
-    shock: { costChangePct: 0, extraDutyPct: 0, fxShockPct: 0, extraFreightFixed: 0 },
+    shock: { costChangePct: 0, extraDutyPct: 0, fxShockPct: 0, extraFreightFixed: 0, fxBufferPct: 0 },
   },
   {
     id: 'china_tariff',
     label: 'China Tariff +25%',
-    shock: { costChangePct: 0, extraDutyPct: 25, fxShockPct: 0, extraFreightFixed: 0 },
+    shock: { costChangePct: 0, extraDutyPct: 25, fxShockPct: 0, extraFreightFixed: 0, fxBufferPct: 0 },
   },
   {
     id: 'eur_fx',
-    label: 'EUR/FX Spike +8%',
-    shock: { costChangePct: 0, extraDutyPct: 0, fxShockPct: 8, extraFreightFixed: 0 },
+    label: 'EUR/FX Spike +8% (+3% Buf)',
+    shock: { costChangePct: 0, extraDutyPct: 0, fxShockPct: 8, extraFreightFixed: 0, fxBufferPct: 3 },
   },
   {
     id: 'supplier_freight',
     label: 'Supplier +12% & Freight +$4',
-    shock: { costChangePct: 12, extraDutyPct: 0, fxShockPct: 0, extraFreightFixed: 4 },
+    shock: { costChangePct: 12, extraDutyPct: 0, fxShockPct: 0, extraFreightFixed: 4, fxBufferPct: 0 },
   },
 ];
 
@@ -87,7 +87,8 @@ function sameShock(a: ShockParams, b: ShockParams): boolean {
     Math.abs(a.costChangePct - b.costChangePct) < 0.001 &&
     Math.abs(a.extraDutyPct - b.extraDutyPct) < 0.001 &&
     Math.abs(a.fxShockPct - b.fxShockPct) < 0.001 &&
-    Math.abs(a.extraFreightFixed - b.extraFreightFixed) < 0.001
+    Math.abs(a.extraFreightFixed - b.extraFreightFixed) < 0.001 &&
+    Math.abs(a.fxBufferPct - b.fxBufferPct) < 0.001
   );
 }
 
@@ -116,11 +117,13 @@ export function App() {
     extraDutyPct: 0,
     fxShockPct: 0,
     extraFreightFixed: 0,
+    fxBufferPct: 0,
   });
-  const [statusFilter, setStatusFilter] = useState<'all' | MarginStatus>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | MarginStatus | 'omnibus'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [vendorFilter, setVendorFilter] = useState('');
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [clampOmnibusIds, setClampOmnibusIds] = useState<Set<string>>(new Set());
   const [priceOverrides, setPriceOverrides] = useState<Record<string, number>>({});
   const [priceDrafts, setPriceDrafts] = useState<Record<string, string>>({});
   const [dryRunOpen, setDryRunOpen] = useState(false);
@@ -235,30 +238,41 @@ export function App() {
     let loss = 0;
     let below = 0;
     let healthy = 0;
+    let omnibus = 0;
     for (const e of scopedEvaluations) {
       if (e.status === 'loss') loss++;
       else if (e.status === 'below_floor') below++;
       else healthy++;
+      if (e.omnibusViolation) omnibus++;
     }
-    return { all: scopedEvaluations.length, loss, below, healthy };
+    return { all: scopedEvaluations.length, loss, below, healthy, omnibus };
   }, [scopedEvaluations]);
 
   const filteredEvaluations = useMemo(() => {
     const list =
       statusFilter === 'all'
         ? scopedEvaluations
-        : scopedEvaluations.filter((e) => e.status === statusFilter);
+        : statusFilter === 'omnibus'
+          ? scopedEvaluations.filter((e) => e.omnibusViolation)
+          : scopedEvaluations.filter((e) => e.status === statusFilter);
     return [...list].sort(
-      (a, b) => b.monthlyBleed - a.monthlyBleed || a.netMarginPct - b.netMarginPct,
+      (a, b) =>
+        b.monthlyBleed - a.monthlyBleed ||
+        b.omnibusExcessDelta - a.omnibusExcessDelta ||
+        a.netMarginPct - b.netMarginPct,
     );
   }, [scopedEvaluations, statusFilter]);
 
   const visibleActionableIds = useMemo(
     () =>
       filteredEvaluations
-        .filter((e) => computeEffectiveMetrics(e).effectivePrice !== null)
+        .filter(
+          (e) =>
+            computeEffectiveMetrics(e).effectivePrice !== null ||
+            (e.omnibusViolation && clampOmnibusIds.has(e.variant.variantId)),
+        )
         .map((e) => e.variant.variantId),
-    [filteredEvaluations, computeEffectiveMetrics],
+    [filteredEvaluations, computeEffectiveMetrics, clampOmnibusIds],
   );
 
   const protectedMonthlyProfitLive = useMemo(() => {
@@ -272,16 +286,38 @@ export function App() {
   }, [audit, computeEffectiveMetrics]);
 
   const selectedProposals = useMemo<
-    Array<RepriceProposalItem & { isCustom: boolean; belowFloor: boolean; targetFloorPct: number }>
+    Array<
+      RepriceProposalItem & {
+        isCustom: boolean;
+        belowFloor: boolean;
+        targetFloorPct: number;
+        omnibusClamped: boolean;
+      }
+    >
   >(() => {
     if (!audit) return [];
     const items: Array<
-      RepriceProposalItem & { isCustom: boolean; belowFloor: boolean; targetFloorPct: number }
+      RepriceProposalItem & {
+        isCustom: boolean;
+        belowFloor: boolean;
+        targetFloorPct: number;
+        omnibusClamped: boolean;
+      }
     > = [];
     for (const e of audit.evaluations) {
       if (!selectedIds.has(e.variant.variantId)) continue;
       const metrics = computeEffectiveMetrics(e);
-      if (metrics.effectivePrice === null) continue;
+      const isClamped = e.omnibusViolation && clampOmnibusIds.has(e.variant.variantId);
+      if (metrics.effectivePrice === null && !isClamped) continue;
+      const nextPrice = metrics.effectivePrice ?? e.variant.price;
+      const nextCompareAtPrice = isClamped
+        ? computeOmnibusCompliance(
+            e.variant.price,
+            e.variant.compareAtPrice,
+            e.lowestPrice30d,
+            nextPrice,
+          ).omnibusSafeCompareAt
+        : e.variant.compareAtPrice;
       items.push({
         productId: e.variant.productId,
         variantId: e.variant.variantId,
@@ -290,9 +326,9 @@ export function App() {
         productTitle: e.variant.productTitle,
         variantTitle: e.variant.variantTitle,
         priorPrice: e.variant.price,
-        nextPrice: metrics.effectivePrice,
+        nextPrice,
         priorCompareAtPrice: e.variant.compareAtPrice,
-        nextCompareAtPrice: e.variant.compareAtPrice,
+        nextCompareAtPrice,
         priorUnitCost: e.variant.unitCost,
         nextUnitCost: e.baseUnitCost,
         priorMarginPct: e.netMarginPct,
@@ -301,10 +337,11 @@ export function App() {
         isCustom: metrics.hasOverride,
         belowFloor: metrics.belowFloor,
         targetFloorPct: e.targetFloorPct,
+        omnibusClamped: isClamped,
       });
     }
     return items;
-  }, [audit, selectedIds, computeEffectiveMetrics]);
+  }, [audit, selectedIds, clampOmnibusIds, computeEffectiveMetrics]);
 
   function handleOverrideChange(variantId: string, rawValue: string) {
     setPriceDrafts((prev) => ({ ...prev, [variantId]: rawValue }));
@@ -360,16 +397,38 @@ export function App() {
     });
   }
 
+  function handleClampAllOmnibus() {
+    if (!audit) return;
+    const violators = audit.evaluations.filter((e) => e.omnibusViolation);
+    if (violators.length === 0) return;
+    const ids = violators.map((e) => e.variant.variantId);
+    setClampOmnibusIds(new Set(ids));
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      for (const id of ids) next.add(id);
+      return next;
+    });
+    setNotice({
+      kind: 'good',
+      text: `Queued EU Omnibus compare-at clamps to 30-day lowest prices for ${ids.length} SKUs. Open Dry-Run & Apply to commit with 1-click rollback.`,
+    });
+  }
+
   async function handleConfirmApply() {
     if (selectedProposals.length === 0) return;
     setBusy(true);
     setNotice(null);
     try {
+      const clampedCount = selectedProposals.filter((p) => p.omnibusClamped).length;
       const payloadProposals: RepriceProposalItem[] = selectedProposals.map(
-        ({ isCustom: _c, belowFloor: _b, targetFloorPct: _f, ...proposal }) => proposal,
+        ({ isCustom: _c, belowFloor: _b, targetFloorPct: _f, omnibusClamped: _o, ...proposal }) =>
+          proposal,
       );
       const job = await applyReprice({
-        label: `Margin Guardrail Reprice (${payloadProposals.length} SKUs)`,
+        label:
+          clampedCount > 0
+            ? `Inkbevel Margin & Omnibus Reprice (${payloadProposals.length} SKUs)`
+            : `Inkbevel Margin Reprice (${payloadProposals.length} SKUs)`,
         source: 'manual',
         updateUnitCost: false,
         proposals: payloadProposals,
@@ -385,10 +444,15 @@ export function App() {
         for (const id of appliedIds) delete next[id];
         return next;
       });
+      setClampOmnibusIds((prev) => {
+        const next = new Set(prev);
+        for (const id of appliedIds) next.delete(id);
+        return next;
+      });
       setDryRunOpen(false);
       setNotice({
         kind: 'good',
-        text: `Applied ${job.snapshots.length} reprices with verified rollback snapshot (${job.id}).`,
+        text: `Applied ${job.snapshots.length} updates${clampedCount > 0 ? ` (including ${clampedCount} Omnibus compare-at clamps)` : ''} with rollback snapshot (${job.id}).`,
       });
       await loadAll(shock);
     } catch (err) {
@@ -485,10 +549,11 @@ export function App() {
     resetDemoState();
     setPriceOverrides({});
     setPriceDrafts({});
+    setClampOmnibusIds(new Set());
     setSearchQuery('');
     setVendorFilter('');
     setStatusFilter('all');
-    setShock({ costChangePct: 0, extraDutyPct: 0, fxShockPct: 0, extraFreightFixed: 0 });
+    setShock({ costChangePct: 0, extraDutyPct: 0, fxShockPct: 0, extraFreightFixed: 0, fxBufferPct: 0 });
     setNotice({ kind: 'good', text: 'Reset interactive demo catalog, rules, and snapshots.' });
   }
 
@@ -501,17 +566,17 @@ export function App() {
           <div className="brand-lockup">
             <img src="./favicon.svg" alt="" width={30} height={30} />
             <div>
-              <h1 className="brand-title">Inkbevel Margin Shield</h1>
-              <div className="brand-shop">{audit?.shop || 'Connecting shop...'}</div>
+              <h1 className="brand-title">Inkbevel Margin</h1>
+              <div className="brand-shop">{audit?.shop || 'Connecting store...'}</div>
             </div>
           </div>
 
           <div className="header-meta">
             {audit && (
               <>
-                <span className="chip chip-brand">{audit.limits.name} Plan</span>
+                <span className="chip chip-brand">{audit.limits.name}</span>
                 <span className="chip">
-                  {audit.mode === 'demo' ? 'Interactive Sandbox' : 'Shopify Live API 2026-01'}
+                  {audit.mode === 'demo' ? 'Interactive Sandbox' : 'Shopify Live Store'}
                 </span>
               </>
             )}
@@ -594,7 +659,7 @@ export function App() {
             <div className="banner-left">
               <CheckCircle2 size={15} />
               <span>
-                Running in full interactive sandbox mode with 24 cross-border SKUs, live Frankfurter FX rates, snapshot-first repricing, and 1-click rollback.
+                Running in full interactive sandbox mode with 24 cross-border SKUs, daily exchange rates, EU Omnibus 30-day checks, and 1-click rollback.
               </span>
             </div>
           </div>
@@ -632,6 +697,14 @@ export function App() {
                 <strong className="kpi-val val-good mono">{audit.summary.healthySkus}</strong>
               </div>
               <div className="kpi-cell">
+                <span className="kpi-label">EU Omnibus Risks</span>
+                <strong
+                  className={`kpi-val mono ${audit.summary.omnibusViolations > 0 ? 'val-warn' : 'val-good'}`}
+                >
+                  {audit.summary.omnibusViolations}
+                </strong>
+              </div>
+              <div className="kpi-cell">
                 <span className="kpi-label">Est. Monthly Bleed</span>
                 <strong className="kpi-val val-loss mono">{fmtWhole(audit.summary.monthlyBleed)}/mo</strong>
               </div>
@@ -648,17 +721,29 @@ export function App() {
                 <div>
                   <h2>Margin Violations &amp; Reprice Approval Queue</h2>
                   <p className="panel-sub">
-                    Test additional tariff, supplier cost, or FX shocks on top of active rules, fine-tune individual Safe Prices, then snapshot and apply.
+                    Model tariff, supplier cost, and FX shocks on top of active rules, verify EU Omnibus 30-day lowest compare-at limits, then snapshot and apply.
                   </p>
                 </div>
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  disabled={busy || selectedProposals.length === 0}
-                  onClick={() => setDryRunOpen(true)}
-                >
-                  Dry-Run &amp; Apply ({selectedProposals.length} SKUs)
-                </button>
+                <div className="toolbar-actions">
+                  {audit.summary.omnibusViolations > 0 && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      disabled={busy}
+                      onClick={handleClampAllOmnibus}
+                    >
+                      Clamp Compare-at to 30d Low ({audit.summary.omnibusViolations})
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    disabled={busy || selectedProposals.length === 0}
+                    onClick={() => setDryRunOpen(true)}
+                  >
+                    Dry-Run &amp; Apply ({selectedProposals.length} SKUs)
+                  </button>
+                </div>
               </div>
 
               <div className="preset-bar" role="group" aria-label="Scenario presets">
@@ -738,6 +823,20 @@ export function App() {
                     }
                   />
                 </div>
+                <div className="field">
+                  <label htmlFor="sim-fx-buffer">Extra FX Buffer (%)</label>
+                  <input
+                    id="sim-fx-buffer"
+                    type="number"
+                    step="0.5"
+                    min="0"
+                    max="30"
+                    value={shock.fxBufferPct}
+                    onChange={(e) =>
+                      setShock((s) => ({ ...s, fxBufferPct: Math.max(0, Number(e.target.value) || 0) }))
+                    }
+                  />
+                </div>
               </div>
 
               <div className="toolbar">
@@ -748,6 +847,7 @@ export function App() {
                         ['all', `All (${scopedCounts.all})`],
                         ['loss', `Loss (${scopedCounts.loss})`],
                         ['below_floor', `Below Floor (${scopedCounts.below})`],
+                        ['omnibus', `Omnibus Risk (${scopedCounts.omnibus})`],
                         ['healthy', `Healthy (${scopedCounts.healthy})`],
                       ] as const
                     ).map(([key, label]) => (
@@ -826,7 +926,8 @@ export function App() {
                   <tbody>
                     {filteredEvaluations.map((ev) => {
                       const metrics = computeEffectiveMetrics(ev);
-                      const canApply = metrics.effectivePrice !== null;
+                      const isClamped = ev.omnibusViolation && clampOmnibusIds.has(ev.variant.variantId);
+                      const canApply = metrics.effectivePrice !== null || isClamped;
                       const marginClass =
                         ev.status === 'loss'
                           ? 'val-loss'
@@ -842,6 +943,14 @@ export function App() {
                           : metrics.effectiveDelta >= 0
                             ? `+${fmtMoney(metrics.effectiveDelta)}`
                             : `-${fmtMoney(Math.abs(metrics.effectiveDelta))}`;
+                      const clampedCompareAt = isClamped
+                        ? computeOmnibusCompliance(
+                            ev.variant.price,
+                            ev.variant.compareAtPrice,
+                            ev.lowestPrice30d,
+                            metrics.effectivePrice ?? ev.variant.price,
+                          ).omnibusSafeCompareAt
+                        : null;
                       return (
                         <tr key={ev.variant.variantId}>
                           <td>
@@ -858,21 +967,34 @@ export function App() {
                               <span className="mono">{ev.variant.sku}</span> · {ev.variant.productTitle}
                             </div>
                             <div className="sku-sub">
-                              {ev.variant.vendor} · {ev.variant.productType} · Base Cost{' '}
-                              {fmtMoney(ev.baseUnitCost)}
+                              {ev.variant.vendor} · {ev.variant.productType} · Cost{' '}
+                              {ev.baseUnitCost.toFixed(2)} {ev.supplierCurrency}
                             </div>
                           </td>
                           <td>
                             <div>{ev.appliedRuleName}</div>
                             <div className="sku-sub mono">
-                              Duty {ev.dutyPct}% · Floor {ev.targetFloorPct}%
+                              Duty {ev.dutyPct}%{ev.fxBufferPct > 0 ? ` · FX Buf ${ev.fxBufferPct}%` : ''} · Floor {ev.targetFloorPct}%
                             </div>
                           </td>
-                          <td className="num mono">{fmtMoney(ev.variant.price)}</td>
-                          <td className="num mono">{fmtMoney(ev.landedCost)}</td>
+                          <td className="num mono">
+                            <div>{fmtMoney(ev.variant.price)}</div>
+                            {ev.variant.compareAtPrice !== null && (
+                              <div className="sku-sub">
+                                Was {fmtMoney(ev.variant.compareAtPrice)}
+                                {ev.lowestPrice30d !== null ? ` · 30d ${fmtMoney(ev.lowestPrice30d)}` : ''}
+                              </div>
+                            )}
+                          </td>
+                          <td className="num mono">
+                            <div>{fmtMoney(ev.landedCost)}</div>
+                            <div className="sku-sub">
+                              Break-even {ev.breakEvenPrice !== null ? fmtMoney(ev.breakEvenPrice) : 'N/A'}
+                            </div>
+                          </td>
                           <td className={`num mono ${marginClass}`}>{ev.netMarginPct.toFixed(1)}%</td>
                           <td className="num">
-                            {canApply ? (
+                            {metrics.effectivePrice !== null ? (
                               <div className="safe-price-cell">
                                 <div className="safe-price-input-row">
                                   <span className="safe-price-prefix mono">$</span>
@@ -917,9 +1039,26 @@ export function App() {
                           </td>
                           <td className="num mono">{deltaText}</td>
                           <td>
-                            <span className={`status-pill status-${ev.status}`}>
-                              {statusText(ev.status)}
-                            </span>
+                            <div className="status-stack">
+                              <span className={`status-pill status-${ev.status}`}>
+                                {statusText(ev.status)}
+                              </span>
+                              {ev.omnibusViolation && (
+                                <span
+                                  className="status-pill status-omnibus mono"
+                                  title={`Compare-at exceeds 30-day lowest (${fmtMoney(ev.lowestPrice30d)}) by ${fmtMoney(ev.omnibusExcessDelta)}`}
+                                >
+                                  Omnibus +{fmtMoney(ev.omnibusExcessDelta)}
+                                </span>
+                              )}
+                              {isClamped && (
+                                <span className="sku-sub mono">
+                                  {clampedCompareAt !== null
+                                    ? `Clamp → ${fmtMoney(clampedCompareAt)}`
+                                    : 'Clear compare-at'}
+                                </span>
+                              )}
+                            </div>
                           </td>
                         </tr>
                       );
@@ -994,7 +1133,7 @@ export function App() {
               <div>
                 <h2>Snapshot-First Reprice History &amp; 1-Click Rollback</h2>
                 <p className="panel-sub">
-                  Every price or cost write captures exact prior values before mutating Shopify, including partial mid-flight failures.
+                  Every price or cost update saves exact prior values before updating Shopify, including partial mid-flight failures.
                 </p>
               </div>
             </div>
@@ -1051,6 +1190,7 @@ export function App() {
                                 <th>Product</th>
                                 <th className="num">Prior Price</th>
                                 <th className="num">Applied Price</th>
+                                <th className="num">Compare-At</th>
                                 <th className="num">Prior Cost</th>
                                 <th className="num">Applied Cost</th>
                               </tr>
@@ -1062,6 +1202,11 @@ export function App() {
                                   <td>{s.productTitle}</td>
                                   <td className="num mono">{fmtMoney(s.priorPrice)}</td>
                                   <td className="num mono">{fmtMoney(s.nextPrice)}</td>
+                                  <td className="num mono">
+                                    {s.priorCompareAtPrice === s.nextCompareAtPrice
+                                      ? fmtMoney(s.nextCompareAtPrice)
+                                      : `${fmtMoney(s.priorCompareAtPrice)} → ${s.nextCompareAtPrice !== null ? fmtMoney(s.nextCompareAtPrice) : 'Clear'}`}
+                                  </td>
                                   <td className="num mono">{fmtMoney(s.priorUnitCost)}</td>
                                   <td className="num mono">{fmtMoney(s.nextUnitCost)}</td>
                                 </tr>
@@ -1104,7 +1249,7 @@ export function App() {
                   className={`pill ${billingInterval === 'ANNUAL' ? 'is-active' : ''}`}
                   onClick={() => setBillingInterval('ANNUAL')}
                 >
-                  Annual (2 months free)
+                  Annual (Save 20%)
                 </button>
               </div>
             </div>
@@ -1128,20 +1273,39 @@ export function App() {
                           <span className="mono">{price}</span>
                           <span>/mo</span>
                         </div>
+                        <p className="plan-billing-note">
+                          {p.key === 'free'
+                            ? 'Free forever · Zero server storage'
+                            : billingInterval === 'ANNUAL'
+                              ? `Billed $${p.annualPrice.toLocaleString()}/yr (20% off)`
+                              : `14-day free trial · $${p.annualPrice.toLocaleString()}/yr annually`}
+                        </p>
                         <ul className="plan-list">
-                          <li>Up to {p.maxVariantsPerJob.toLocaleString()} variants / job</li>
-                          <li>Up to {p.maxRules} landed-cost rules</li>
-                          <li>{p.snapshotRetentionDays}-day rollback snapshots</li>
-                          <li>
-                            {p.allowAutoReprice
-                              ? 'Scheduled FX & tariff auto-repricing'
-                              : 'Manual dry-run queue + per-SKU overrides'}
-                          </li>
-                          <li>
-                            {p.allowMultiMarket
-                              ? 'Multi-market VAT/GST, local FX floors & Price List CSV'
-                              : 'Single primary store market (live Multi-Market preview)'}
-                          </li>
+                          {p.key === 'free' ? (
+                            <>
+                              <li>100% browser-side CSV Margin &amp; Omnibus audit</li>
+                              <li>Up to {p.maxRules} landed-cost rules (preview only)</li>
+                              <li>Zero server storage ($0 forever)</li>
+                              <li>Read-only dry-run preview (upgrade to apply prices)</li>
+                              <li>Live Multi-Market preview</li>
+                            </>
+                          ) : (
+                            <>
+                              <li>Up to {p.maxVariantsPerJob.toLocaleString()} variants / reprice batch</li>
+                              <li>Up to {p.maxRules} landed-cost &amp; FX buffer rules</li>
+                              <li>{p.snapshotRetentionDays}-day rollback snapshots + 30d Omnibus tracking</li>
+                              <li>
+                                {p.allowAutoReprice
+                                  ? 'Scheduled FX & tariff auto-repricing'
+                                  : 'Manual dry-run queue + per-SKU overrides'}
+                              </li>
+                              <li>
+                                {p.allowMultiMarket
+                                  ? 'Multi-market VAT/GST, local FX floors & Price List CSV'
+                                  : 'Single primary store market (live Multi-Market preview)'}
+                              </li>
+                            </>
+                          )}
                         </ul>
                       </div>
                       {p.key === 'free' ? (
@@ -1187,6 +1351,7 @@ export function App() {
                       <th>Product</th>
                       <th className="num">Prior Price</th>
                       <th className="num">New Price</th>
+                      <th className="num">Compare-At</th>
                       <th className="num">Landed Cost</th>
                       <th className="num">New Margin %</th>
                     </tr>
@@ -1198,9 +1363,19 @@ export function App() {
                         <td>
                           {p.productTitle}
                           {p.isCustom && <span className="chip" style={{ marginLeft: 6 }}>Custom</span>}
+                          {p.omnibusClamped && (
+                            <span className="status-pill status-omnibus" style={{ marginLeft: 6 }}>
+                              Omnibus Clamp
+                            </span>
+                          )}
                         </td>
                         <td className="num mono">{fmtMoney(p.priorPrice)}</td>
                         <td className="num mono val-good">{fmtMoney(p.nextPrice)}</td>
+                        <td className="num mono">
+                          {p.omnibusClamped
+                            ? `${fmtMoney(p.priorCompareAtPrice)} → ${p.nextCompareAtPrice !== null ? fmtMoney(p.nextCompareAtPrice) : 'Clear'}`
+                            : fmtMoney(p.nextCompareAtPrice)}
+                        </td>
                         <td className="num mono">{fmtMoney(p.landedCost)}</td>
                         <td className={`num mono ${p.belowFloor ? 'val-warn' : 'val-good'}`}>
                           {p.nextMarginPct.toFixed(1)}%
@@ -1215,6 +1390,11 @@ export function App() {
                   </tbody>
                 </table>
               </div>
+              {audit && audit.limits.maxVariantsPerJob <= 0 && (
+                <div className="banner banner-loss" style={{ marginTop: 12 }}>
+                  Free Audit is preview-only with zero server storage. Upgrade to Shield ($49/mo) to apply live Shopify updates with 1-click rollback.
+                </div>
+              )}
             </div>
             <div className="modal-foot">
               <button
@@ -1227,10 +1407,10 @@ export function App() {
               <button
                 type="button"
                 className="btn btn-primary"
-                disabled={busy}
+                disabled={busy || (audit !== null && audit.limits.maxVariantsPerJob <= 0)}
                 onClick={handleConfirmApply}
               >
-                Snapshot &amp; Apply {selectedProposals.length} Prices
+                Snapshot &amp; Apply {selectedProposals.length} Updates
               </button>
             </div>
           </div>

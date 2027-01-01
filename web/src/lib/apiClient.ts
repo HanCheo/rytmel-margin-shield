@@ -91,6 +91,7 @@ export async function fetchAudit(shock: ShockParams): Promise<AuditResponse> {
       extraDutyPct: String(shock.extraDutyPct),
       fxShockPct: String(shock.fxShockPct),
       extraFreightFixed: String(shock.extraFreightFixed),
+      fxBufferPct: String(shock.fxBufferPct),
     });
     return requestJson<AuditResponse>(`/api/catalog/audit?${qs.toString()}`);
   }
@@ -100,6 +101,7 @@ export async function fetchAudit(shock: ShockParams): Promise<AuditResponse> {
   let lossSkus = 0;
   let belowFloorSkus = 0;
   let healthySkus = 0;
+  let omnibusViolations = 0;
   let monthlyBleed = 0;
   let protectedMonthlyProfit = 0;
   let marginSum = 0;
@@ -108,6 +110,7 @@ export async function fetchAudit(shock: ShockParams): Promise<AuditResponse> {
     if (e.status === 'loss') lossSkus++;
     else if (e.status === 'below_floor') belowFloorSkus++;
     else healthySkus++;
+    if (e.omnibusViolation) omnibusViolations++;
     monthlyBleed += e.monthlyBleed;
     protectedMonthlyProfit += e.projectedMonthlyProfitGain;
     marginSum += e.netMarginPct;
@@ -126,6 +129,7 @@ export async function fetchAudit(shock: ShockParams): Promise<AuditResponse> {
       lossSkus,
       belowFloorSkus,
       healthySkus,
+      omnibusViolations,
       monthlyBleed: roundMoney(monthlyBleed),
       protectedMonthlyProfit: roundMoney(protectedMonthlyProfit),
       avgMarginPct: evaluations.length > 0 ? roundMoney(marginSum / evaluations.length) : 0,
@@ -203,6 +207,7 @@ export async function previewSupplierCsv(csvText: string): Promise<SupplierDiffR
         inventoryItemId: null,
         productTitle: 'Unmatched SKU',
         currentPrice: null,
+        compareAtPrice: null,
         priorUnitCost: null,
         nextUnitCost: row.nextUnitCost,
         priorLandedCost: null,
@@ -226,6 +231,7 @@ export async function previewSupplierCsv(csvText: string): Promise<SupplierDiffR
       inventoryItemId: variant.inventoryItemId,
       productTitle: variant.productTitle,
       currentPrice: variant.price,
+      compareAtPrice: variant.compareAtPrice,
       priorUnitCost: variant.unitCost,
       nextUnitCost: row.nextUnitCost,
       priorLandedCost: before.landedCost,
@@ -255,8 +261,13 @@ export async function applyReprice(params: {
   }
 
   const limit = PLAN_LIMITS[demoPlan].maxVariantsPerJob;
+  if (limit <= 0) {
+    throw new Error(
+      'Free Audit is preview-only with zero server storage. Upgrade to Shield ($49/mo) to apply live Shopify price updates with 1-click rollback.',
+    );
+  }
   if (params.proposals.length > limit) {
-    throw new Error(`Job exceeds ${limit} variants limit for ${PLAN_LIMITS[demoPlan].name}.`);
+    throw new Error(`Batch exceeds ${limit} variants limit for ${PLAN_LIMITS[demoPlan].name}.`);
   }
 
   const byVariant = new Map(demoCatalog.map((v) => [v.variantId, v]));
@@ -269,6 +280,11 @@ export async function applyReprice(params: {
     if (v) {
       v.price = p.nextPrice;
       v.compareAtPrice = p.nextCompareAtPrice;
+      if (v.lowestPrice30d === undefined || v.lowestPrice30d === null) {
+        v.lowestPrice30d = p.nextPrice;
+      } else if (p.nextPrice < priorPrice - 0.001) {
+        v.lowestPrice30d = Math.min(v.lowestPrice30d, p.nextPrice);
+      }
       if (params.updateUnitCost) {
         v.unitCost = p.nextUnitCost;
       }

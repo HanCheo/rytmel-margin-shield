@@ -22,6 +22,22 @@ export function applyRounding(price: number, mode: RoundingMode): number {
   return candidate >= price ? candidate : roundMoney(whole + 1 + suffix);
 }
 
+export function computeBreakEvenPrice(
+  landedCost: number,
+  paymentFeePct: number,
+  paymentFeeFixed: number,
+): number | null {
+  const safeFeePct = Math.max(0, Number.isFinite(paymentFeePct) ? paymentFeePct : 0);
+  const denom = 1 - safeFeePct / 100;
+  if (!Number.isFinite(denom) || denom <= 0.01) return null;
+  const numerator =
+    Math.max(0, Number.isFinite(landedCost) ? landedCost : 0) +
+    Math.max(0, Number.isFinite(paymentFeeFixed) ? paymentFeeFixed : 0);
+  if (numerator <= 0) return 0;
+  const raw = numerator / denom;
+  return Number.isFinite(raw) ? roundMoney(raw) : null;
+}
+
 export function solveSafePrice(
   landedCost: number,
   targetMarginFloorPct: number,
@@ -29,15 +45,68 @@ export function solveSafePrice(
   paymentFeeFixed: number,
   rounding: RoundingMode,
 ): number | null {
-  const denom = 1 - paymentFeePct / 100 - targetMarginFloorPct / 100;
+  const safeFeePct = Math.max(0, Number.isFinite(paymentFeePct) ? paymentFeePct : 0);
+  const safeFloorPct = Math.max(0, Number.isFinite(targetMarginFloorPct) ? targetMarginFloorPct : 0);
+  const denom = 1 - safeFeePct / 100 - safeFloorPct / 100;
   if (!Number.isFinite(denom) || denom <= 0.01) return null;
-  const raw = (landedCost + paymentFeeFixed) / denom;
+  const safeLanded = Math.max(0, Number.isFinite(landedCost) ? landedCost : 0);
+  const safeFeeFixed = Math.max(0, Number.isFinite(paymentFeeFixed) ? paymentFeeFixed : 0);
+  const numerator = safeLanded + safeFeeFixed;
+  if (numerator <= 0) return 0;
+  const raw = numerator / denom;
+  if (!Number.isFinite(raw) || raw < 0) return null;
   let rounded = applyRounding(raw, rounding);
-  const marginCheck = ((rounded * (1 - paymentFeePct / 100) - paymentFeeFixed - landedCost) / rounded) * 100;
-  if (marginCheck + 0.005 < targetMarginFloorPct && rounding !== 'none') {
+  const marginCheck =
+    ((rounded * (1 - safeFeePct / 100) - safeFeeFixed - safeLanded) / rounded) * 100;
+  if (marginCheck + 0.005 < safeFloorPct && rounding !== 'none') {
     rounded = roundMoney(rounded + 1);
   }
   return rounded;
+}
+
+export function computeOmnibusCompliance(
+  currentPrice: number,
+  compareAtPrice: number | null,
+  lowestPrice30d: number | null,
+  effectiveNextPrice?: number | null,
+): {
+  omnibusViolation: boolean;
+  omnibusExcessDelta: number;
+  omnibusSafeCompareAt: number | null;
+} {
+  if (
+    compareAtPrice === null ||
+    !Number.isFinite(compareAtPrice) ||
+    lowestPrice30d === null ||
+    !Number.isFinite(lowestPrice30d) ||
+    lowestPrice30d <= 0
+  ) {
+    return {
+      omnibusViolation: false,
+      omnibusExcessDelta: 0,
+      omnibusSafeCompareAt: compareAtPrice,
+    };
+  }
+
+  const sellingPrice =
+    effectiveNextPrice !== undefined && effectiveNextPrice !== null && Number.isFinite(effectiveNextPrice)
+      ? effectiveNextPrice
+      : currentPrice;
+  const showsDiscount = compareAtPrice > currentPrice + 0.001;
+  const exceeds30d = compareAtPrice > lowestPrice30d + 0.001;
+  const omnibusViolation = showsDiscount && exceeds30d;
+  const omnibusExcessDelta = omnibusViolation ? roundMoney(compareAtPrice - lowestPrice30d) : 0;
+
+  let omnibusSafeCompareAt: number | null = compareAtPrice;
+  if (omnibusViolation) {
+    omnibusSafeCompareAt = lowestPrice30d > sellingPrice + 0.001 ? roundMoney(lowestPrice30d) : null;
+  }
+
+  return {
+    omnibusViolation,
+    omnibusExcessDelta,
+    omnibusSafeCompareAt,
+  };
 }
 
 export function matchCostRule(variant: CatalogVariant, rules: CostRule[]): CostRule | null {
@@ -64,18 +133,23 @@ export function matchCostRule(variant: CatalogVariant, rules: CostRule[]): CostR
   return enabled.find((r) => r.scopeType === 'all') ?? null;
 }
 
-export function resolveFxMultiplier(rule: CostRule | null, fx: FxRates): number {
-  if (!rule) return 1;
-  if (rule.fxRateOverride !== null && rule.fxRateOverride > 0) {
-    return rule.fxRateOverride;
+export function resolveFxMultiplier(
+  currency: string,
+  fx: FxRates,
+  override: number | null,
+  globalFxShockPct = 0,
+): number {
+  const shockFactor = 1 + globalFxShockPct / 100;
+  if (override !== null && Number.isFinite(override) && override > 0) {
+    return override * shockFactor;
   }
-  const currency = rule.supplierCurrency.toUpperCase();
-  if (currency === fx.base.toUpperCase()) return 1;
-  const ratePerBase = fx.rates[currency];
-  if (!ratePerBase || ratePerBase <= 0) return 1;
-  // fx.rates maps 1 USD -> X foreign currency, so USD per 1 foreign unit is 1 / ratePerBase
-  // Demo catalog unitCost is already stored in USD-equivalent base; treat live FX shift relative to baseline
-  return 1 / ratePerBase;
+  const code = currency.toUpperCase();
+  if (!code || code === fx.base.toUpperCase()) return shockFactor;
+  const ratePerBase = fx.rates[code];
+  if (typeof ratePerBase === 'number' && Number.isFinite(ratePerBase) && ratePerBase > 0) {
+    return (1 / ratePerBase) * shockFactor;
+  }
+  return shockFactor;
 }
 
 export function evaluateVariantMargin(
@@ -86,26 +160,32 @@ export function evaluateVariantMargin(
 ): MarginEvaluation {
   const rule = matchCostRule(variant, rules);
   const supplierCurrency = rule?.supplierCurrency ?? 'USD';
-  const dutyPct = (rule?.dutyPct ?? 0) + (shock?.extraDutyPct ?? 0);
-  const freightFixed = (rule?.freightFixed ?? 0) + (shock?.extraFreightFixed ?? 0);
-  const freightPct = rule?.freightPct ?? 0;
-  const paymentFeePct = rule?.paymentFeePct ?? 2.9;
-  const paymentFeeFixed = rule?.paymentFeeFixed ?? 0.3;
-  const targetFloorPct = rule?.targetMarginFloorPct ?? 35;
+  const dutyPct = Math.max(0, (rule?.dutyPct ?? 0) + (shock?.extraDutyPct ?? 0));
+  const freightFixed = Math.max(0, (rule?.freightFixed ?? 0) + (shock?.extraFreightFixed ?? 0));
+  const freightPct = Math.max(0, rule?.freightPct ?? 0);
+  const fxBufferPct = Math.max(0, (rule?.fxBufferPct ?? 0) + (shock?.fxBufferPct ?? 0));
+  const paymentFeePct = Math.max(0, rule?.paymentFeePct ?? 2.9);
+  const paymentFeeFixed = Math.max(0, rule?.paymentFeeFixed ?? 0.3);
+  const targetFloorPct = Math.max(0, rule?.targetMarginFloorPct ?? 35);
   const rounding: RoundingMode = rule?.rounding ?? '.99';
 
   const costMultiplier = 1 + (shock?.costChangePct ?? 0) / 100;
-  const fxShockMultiplier = 1 + (shock?.fxShockPct ?? 0) / 100;
-  const fxMultiplier =
-    rule?.fxRateOverride && rule.fxRateOverride > 0
-      ? rule.fxRateOverride * fxShockMultiplier
-      : fxShockMultiplier;
+  const fxMultiplier = resolveFxMultiplier(
+    supplierCurrency,
+    fx,
+    rule?.fxRateOverride ?? null,
+    shock?.fxShockPct ?? 0,
+  );
 
   const baseUnitCost = roundMoney(Math.max(0, variant.unitCost * costMultiplier));
-  const fxAdjustedCost = baseUnitCost * fxMultiplier;
+  const fxAdjustedCost = baseUnitCost * fxMultiplier * (1 + fxBufferPct / 100);
   const landedCost = roundMoney(
-    fxAdjustedCost * (1 + dutyPct / 100) + freightFixed + fxAdjustedCost * (freightPct / 100),
+    Math.max(
+      0,
+      fxAdjustedCost * (1 + dutyPct / 100) + freightFixed + fxAdjustedCost * (freightPct / 100),
+    ),
   );
+  const breakEvenPrice = computeBreakEvenPrice(landedCost, paymentFeePct, paymentFeeFixed);
   const netRevenue = roundMoney(variant.price * (1 - paymentFeePct / 100) - paymentFeeFixed);
   const netMarginPct =
     variant.price > 0 ? roundMoney(((netRevenue - landedCost) / variant.price) * 100) : -100;
@@ -126,7 +206,20 @@ export function evaluateVariantMargin(
   const priceDelta =
     recommendedPrice !== null ? roundMoney(recommendedPrice - variant.price) : null;
 
-  const monthlyUnits = variant.monthlyUnits ?? 45;
+  const lowestPrice30d =
+    variant.lowestPrice30d !== undefined &&
+    variant.lowestPrice30d !== null &&
+    Number.isFinite(variant.lowestPrice30d)
+      ? roundMoney(variant.lowestPrice30d)
+      : null;
+  const omnibus = computeOmnibusCompliance(
+    variant.price,
+    variant.compareAtPrice,
+    lowestPrice30d,
+    recommendedPrice ?? variant.price,
+  );
+
+  const monthlyUnits = Math.max(1, variant.monthlyUnits ?? 45);
   const currentUnitProfit = netRevenue - landedCost;
   const targetUnitProfit =
     recommendedPrice !== null
@@ -144,20 +237,26 @@ export function evaluateVariantMargin(
   return {
     variant,
     appliedRuleId: rule?.id ?? null,
-    appliedRuleName: rule?.name ?? 'Default Guardrail (35%)',
+    appliedRuleName: rule?.name ?? 'Default Baseline (USD)',
     supplierCurrency,
     baseUnitCost,
-    fxMultiplier: roundMoney(fxMultiplier),
+    fxMultiplier: Math.round(fxMultiplier * 10000) / 10000,
+    fxBufferPct,
     dutyPct,
     freightFixed,
     freightPct,
     landedCost,
+    breakEvenPrice,
     netRevenue,
     netMarginPct,
     targetFloorPct,
     recommendedPrice,
     priceDelta,
     status,
+    lowestPrice30d,
+    omnibusViolation: omnibus.omnibusViolation,
+    omnibusExcessDelta: omnibus.omnibusExcessDelta,
+    omnibusSafeCompareAt: omnibus.omnibusSafeCompareAt,
     monthlyUnits,
     monthlyBleed,
     projectedMonthlyProfitGain,

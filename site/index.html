@@ -3,10 +3,10 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Inkbevel Margin Shield — Shopify Landed Cost, Tariff &amp; FX Margin Protection</title>
+    <title>Inkbevel Margin — Shopify Landed Cost, FX Buffer &amp; EU Omnibus Pricing Protection</title>
     <meta
       name="description"
-      content="Free 100% client-side Shopify CSV Margin Risk Audit plus automated landed-cost, tariff, and FX margin protection with verified 1-click rollback."
+      content="Free in-browser Shopify CSV Margin &amp; EU Omnibus Audit plus automated landed-cost, tariff, and FX margin protection with 1-click rollback."
     />
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <link rel="icon" type="image/png" sizes="32x32" href="./favicon-32.png" />
@@ -22,9 +22,9 @@
   <body>
     <header class="topbar">
       <div class="container topbar-inner">
-        <a class="brand" href="#top" aria-label="Inkbevel Margin Shield home">
+        <a class="brand" href="#top" aria-label="Inkbevel Margin home">
           <img src="./favicon.svg" alt="" width="30" height="30" class="brand-mark" />
-          <span class="brand-name">Inkbevel Margin Shield</span>
+          <span class="brand-name">Inkbevel Margin</span>
         </a>
         <nav class="nav" aria-label="Primary navigation">
           <a href="#audit-tool" data-i18n="nav_audit">CSV Audit Tool</a>
@@ -46,9 +46,9 @@
       <section class="hero">
         <div class="container hero-grid">
           <div class="hero-copy">
-            <h1 data-i18n="hero_title">Protect Shopify margins before tariffs and FX erase them.</h1>
+            <h1 data-i18n="hero_title">Protect Shopify margins and EU Omnibus compliance before costs shift.</h1>
             <p class="hero-lead" data-i18n="hero_lead">
-              Simulate customs duty spikes, supplier cost increases, inbound freight, and currency shifts across your catalog—then export a ready-to-import Shopify price file or automate safe repricing with 1-click rollback.
+              Simulate customs duty spikes, supplier price increases, FX volatility buffers, and EU 30-day lowest-price compare-at rules—then download a Shopify price update CSV or automate repricing with 1-click rollback.
             </p>
             <div class="hero-actions">
               <a class="btn btn-primary btn-lg" href="#audit-tool" data-i18n="hero_cta_audit">Run Free CSV Audit</a>
@@ -59,30 +59,30 @@
                 <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
                 <path d="m9 12 2 2 4-4" />
               </svg>
-              <span data-i18n="hero_privacy">100% client-side browser processing. Zero CSV files leave your device. No signup required.</span>
+              <span data-i18n="hero_privacy">Runs 100% inside your browser. Zero CSV files leave your device. No signup required.</span>
             </p>
           </div>
-          <div class="hero-formula" aria-label="Landed cost calculation model">
+          <div class="hero-formula" aria-label="Landed cost and EU Omnibus calculation model">
             <div class="formula-header">
-              <span class="formula-title" data-i18n="formula_title">Landed Cost &amp; Safe Price Model</span>
+              <span class="formula-title" data-i18n="formula_title">Landed Cost, Break-Even &amp; Omnibus Model</span>
               <span class="formula-badge" data-i18n="formula_badge">Verified Math</span>
             </div>
             <dl class="formula-list">
               <div>
-                <dt data-i18n="formula_landed_dt">Landed Cost</dt>
-                <dd class="mono">(Unit Cost × FX) × (1 + Duty%) + Freight</dd>
+                <dt data-i18n="formula_landed_dt">Landed Cost + FX Buffer</dt>
+                <dd class="mono">(Unit Cost × FX × (1 + FX Buf%)) × (1 + Duty%) + Freight</dd>
               </div>
               <div>
-                <dt data-i18n="formula_rev_dt">Net Revenue</dt>
-                <dd class="mono">Price × (1 − Fee%) − Fixed Fee</dd>
-              </div>
-              <div>
-                <dt data-i18n="formula_margin_dt">Net Margin %</dt>
-                <dd class="mono">(Net Revenue − Landed Cost) ÷ Price</dd>
+                <dt data-i18n="formula_rev_dt">Break-Even Price</dt>
+                <dd class="mono">(Landed Cost + Fixed Fee) ÷ (1 − Fee%)</dd>
               </div>
               <div>
                 <dt data-i18n="formula_floor_dt">Safe Price Floor</dt>
-                <dd class="mono" data-i18n="formula_floor_dd">Solved algebraically + .99 / .95 / .00 rounding</dd>
+                <dd class="mono" data-i18n="formula_floor_dd">(Landed Cost + Fixed Fee) ÷ (1 − Fee% − Floor%) + .99/.95/.00</dd>
+              </div>
+              <div>
+                <dt data-i18n="formula_omnibus_dt">EU Omnibus 30d Rule</dt>
+                <dd class="mono" data-i18n="formula_omnibus_dd">Compare-At Price ≤ Lowest Price in Prior 30 Days</dd>
               </div>
             </dl>
           </div>
@@ -93,9 +93,9 @@
         <div class="container">
           <div class="section-head">
             <div>
-              <h2 data-i18n="audit_title">Free CSV Margin Risk Audit</h2>
+              <h2 data-i18n="audit_title">Free CSV Margin &amp; EU Omnibus Risk Audit</h2>
               <p class="section-sub" data-i18n="audit_sub">
-                Drop a Shopify Product Export CSV or generic supplier cost sheet, or inspect the preloaded 24-SKU cross-border store below.
+                Drop a Shopify Product Export CSV (including optional 30d Lowest Price column) or inspect the preloaded 24-SKU cross-border store below.
               </p>
             </div>
             <div class="source-controls">
@@ -135,7 +135,7 @@
               <div class="preset-chips">
                 <button type="button" class="preset-chip" data-preset="baseline" aria-pressed="false" data-i18n="preset_baseline">Baseline (0%)</button>
                 <button type="button" class="preset-chip" data-preset="china_tariff" aria-pressed="false" data-i18n="preset_china">China Tariff +25%</button>
-                <button type="button" class="preset-chip" data-preset="eur_fx" aria-pressed="false" data-i18n="preset_fx">EUR/FX Spike +8%</button>
+                <button type="button" class="preset-chip" data-preset="eur_fx" aria-pressed="false" data-i18n="preset_fx">EUR/FX Spike +8% (+3% Buf)</button>
                 <button type="button" class="preset-chip" data-preset="supplier_freight" aria-pressed="false" data-i18n="preset_supplier">Supplier +12% &amp; Freight +$4</button>
               </div>
             </div>
@@ -155,8 +155,12 @@
                   <input id="ctrl-fx-pct" type="number" step="0.5" min="-40" max="100" value="6" />
                 </div>
                 <div class="field">
+                  <label for="ctrl-fx-buf" data-i18n="ctrl_fx_buf">FX Volatility Buffer (%)</label>
+                  <input id="ctrl-fx-buf" type="number" step="0.5" min="0" max="30" value="2" />
+                </div>
+                <div class="field">
                   <label for="ctrl-floor-pct" data-i18n="ctrl_floor">Target Margin Floor (%)</label>
-                  <input id="ctrl-floor-pct" type="number" step="1" min="5" max="90" value="35" />
+                  <input id="ctrl-floor-pct" type="number" step="1" min="5" max="99" value="35" />
                 </div>
               </div>
 
@@ -211,6 +215,10 @@
                 <strong id="kpi-below" class="summary-val val-warn mono">0</strong>
               </div>
               <div class="summary-cell">
+                <span class="summary-label" data-i18n="kpi_omnibus_label">EU Omnibus Risks</span>
+                <strong id="kpi-omnibus" class="summary-val val-warn mono">0</strong>
+              </div>
+              <div class="summary-cell">
                 <span class="summary-label" data-i18n="kpi_bleed_label">Est. Monthly Margin Bleed</span>
                 <strong id="kpi-bleed" class="summary-val val-loss mono">$0</strong>
               </div>
@@ -231,6 +239,9 @@
                   </button>
                   <button type="button" class="pill" data-filter="below_floor" role="tab" aria-selected="false">
                     <span data-i18n="pill_below">Below Floor</span> <span id="count-below" class="pill-count mono">0</span>
+                  </button>
+                  <button type="button" class="pill" data-filter="omnibus" role="tab" aria-selected="false">
+                    <span data-i18n="pill_omnibus">Omnibus Risk</span> <span id="count-omnibus" class="pill-count mono">0</span>
                   </button>
                   <button type="button" class="pill" data-filter="healthy" role="tab" aria-selected="false">
                     <span data-i18n="pill_healthy">Healthy</span> <span id="count-healthy" class="pill-count mono">0</span>
@@ -268,6 +279,9 @@
                   </label>
                 </div>
                 <div class="export-buttons">
+                  <button type="button" id="btn-clamp-omnibus" class="btn btn-secondary btn-sm" aria-pressed="false" data-i18n="btn_clamp_omnibus">
+                    Clamp Compare-at to 30-day lowest
+                  </button>
                   <button type="button" id="btn-export-shopify" class="btn btn-primary btn-sm" data-i18n="btn_export_shopify">
                     Download Shopify Price Update CSV
                   </button>
@@ -303,9 +317,9 @@
         <div class="container">
           <div class="section-head">
             <div>
-              <h2 data-i18n="arch_title">Built for High-Volume Shopify Operators</h2>
+              <h2 data-i18n="arch_title">Built for Cross-Border Shopify Teams</h2>
               <p class="section-sub" data-i18n="arch_sub">
-                Go beyond one-off spreadsheets. Connect Inkbevel Margin Shield inside Shopify Admin for continuous FX, duty, and supplier cost governance.
+                Go beyond manual spreadsheets. Run Inkbevel Margin inside Shopify Admin for continuous duty, FX buffer, and EU Omnibus price governance.
               </p>
             </div>
             <a class="btn btn-secondary" href="./demo/" data-i18n="arch_cta">Inspect Embedded App Sandbox</a>
@@ -313,21 +327,21 @@
 
           <div class="ledger-rows">
             <article class="ledger-row">
-              <h3 data-i18n="ledger_1_h">Scoped Landed-Cost &amp; FX Rules</h3>
+              <h3 data-i18n="ledger_1_h">Landed-Cost &amp; FX Buffer Rules</h3>
               <p data-i18n="ledger_1_p">
-                Assign duty rates, inbound freight, payment fees, and target margin floors by Vendor, Product Type, Tag, or Global catalog. Live EUR/GBP/CNY/JPY rates sync from Frankfurter with instant manual FX overrides.
+                Assign customs duty, inbound freight, payment fees, FX volatility buffers, and target margin floors by Vendor, Product Type, Tag, or Global catalog using daily exchange rates or custom overrides.
               </p>
             </article>
             <article class="ledger-row">
-              <h3 data-i18n="ledger_2_h">Supplier CSV Diff &amp; Dry-Run Approval Queue</h3>
+              <h3 data-i18n="ledger_2_h">EU Omnibus 30-Day Lowest Price Guard</h3>
               <p data-i18n="ledger_2_p">
-                Upload a vendor cost sheet to inspect matched vs. unmatched SKUs, exact landed-cost deltas, and margin violations before mutating a single live Shopify variant.
+                Track each product's 30-day lowest selling price, highlight non-compliant compare-at discounts with exact excess amounts, and clamp compare-at prices in one click before publishing promotions.
               </p>
             </article>
             <article class="ledger-row">
-              <h3 data-i18n="ledger_3_h">Snapshot-First Verified 1-Click Rollback</h3>
+              <h3 data-i18n="ledger_3_h">Dry-Run Queue &amp; 1-Click Rollback</h3>
               <p data-i18n="ledger_3_p">
-                Every mutation snapshots prior price, compare-at price, and unit cost. Partial mid-flight errors still preserve exact rollback snapshots for every mutated variant.
+                Review supplier cost sheets and proposed prices before updating live Shopify products. Every batch saves prior price, compare-at price, and unit cost for instant 1-click rollback.
               </p>
             </article>
           </div>
@@ -340,22 +354,41 @@
             <div>
               <h2 data-i18n="pricing_title">Transparent Pricing for Margin Protection</h2>
               <p class="section-sub" data-i18n="pricing_sub">
-                Start free with the client-side CSV audit or 100-variant Shopify audit. All paid plans include a 14-day free trial via Shopify Billing.
+                Start free with the in-browser CSV Margin &amp; EU Omnibus Audit ($0 forever). All paid plans include a 14-day free trial via Shopify Billing.
               </p>
+            </div>
+            <div class="billing-toggle" role="group" aria-label="Billing interval">
+              <button type="button" class="pill is-active" data-billing="monthly" aria-pressed="true" data-i18n="bill_monthly">Monthly</button>
+              <button type="button" class="pill" data-billing="annual" aria-pressed="false" data-i18n="bill_annual">Annual (Save 20%)</button>
             </div>
           </div>
 
           <div class="pricing-grid">
             <article class="plan-card">
               <div class="plan-head">
-                <h3>Shield</h3>
-                <p class="plan-price"><span class="mono">$49</span><span data-i18n="per_mo">/mo</span></p>
-                <p class="plan-trial" data-i18n="plan_trial">14-day free trial · Billed via Shopify</p>
+                <h3 data-i18n="plan_f_name">Free Audit</h3>
+                <p class="plan-price"><span class="mono">$0</span><span data-i18n="per_mo">/mo</span></p>
+                <p class="plan-trial" data-i18n="plan_f_sub">Free forever · Zero server storage</p>
               </div>
               <ul class="plan-features">
-                <li data-i18n="plan_s_1">Up to 1,000 variants per synchronous job</li>
-                <li data-i18n="plan_s_2">15 scoped landed-cost &amp; FX rules</li>
-                <li data-i18n="plan_s_3">Supplier CSV diff, custom price overrides &amp; dry-run queue</li>
+                <li data-i18n="plan_f_1">100% in-browser CSV Margin &amp; EU Omnibus audit</li>
+                <li data-i18n="plan_f_2">FX Volatility Buffer &amp; Break-Even Price modeling</li>
+                <li data-i18n="plan_f_3">1-click compare-at clamping &amp; Shopify CSV export</li>
+                <li data-i18n="plan_f_4">Read-only Shopify catalog preview (up to 3 rules)</li>
+              </ul>
+              <a class="btn btn-secondary btn-block" href="#audit-tool" data-i18n="plan_f_cta">Run Free CSV Audit</a>
+            </article>
+
+            <article class="plan-card">
+              <div class="plan-head">
+                <h3>Shield</h3>
+                <p class="plan-price"><span class="mono" data-price-monthly="$49" data-price-annual="$39">$49</span><span data-i18n="per_mo">/mo</span></p>
+                <p class="plan-trial" data-plan-note="shield" data-i18n="plan_trial">14-day free trial · Billed via Shopify</p>
+              </div>
+              <ul class="plan-features">
+                <li data-i18n="plan_s_1">Up to 1,000 variants per reprice batch</li>
+                <li data-i18n="plan_s_2">15 landed-cost &amp; FX buffer rules</li>
+                <li data-i18n="plan_s_3">Supplier CSV diff, custom overrides &amp; 30d Omnibus guard</li>
                 <li data-i18n="plan_s_4">30-day verified 1-click rollback snapshots</li>
               </ul>
               <a class="btn btn-secondary btn-block" href="./demo/" data-i18n="plan_s_cta">Try in Interactive Sandbox</a>
@@ -367,12 +400,12 @@
                   <h3>Automation</h3>
                   <span class="plan-tag" data-i18n="plan_popular">Most Popular</span>
                 </div>
-                <p class="plan-price"><span class="mono">$79</span><span data-i18n="per_mo">/mo</span></p>
-                <p class="plan-trial" data-i18n="plan_trial">14-day free trial · Billed via Shopify</p>
+                <p class="plan-price"><span class="mono" data-price-monthly="$79" data-price-annual="$63">$79</span><span data-i18n="per_mo">/mo</span></p>
+                <p class="plan-trial" data-plan-note="automation" data-i18n="plan_trial">14-day free trial · Billed via Shopify</p>
               </div>
               <ul class="plan-features">
-                <li data-i18n="plan_a_1">Up to 2,500 variants per synchronous job</li>
-                <li data-i18n="plan_a_2">50 scoped landed-cost &amp; FX rules</li>
+                <li data-i18n="plan_a_1">Up to 2,500 variants per reprice batch</li>
+                <li data-i18n="plan_a_2">50 landed-cost &amp; FX buffer rules</li>
                 <li data-i18n="plan_a_3">Scheduled FX &amp; margin-floor auto-repricing</li>
                 <li data-i18n="plan_a_4">60-day verified 1-click rollback snapshots</li>
               </ul>
@@ -382,14 +415,14 @@
             <article class="plan-card">
               <div class="plan-head">
                 <h3>Multi-Market</h3>
-                <p class="plan-price"><span class="mono">$129</span><span data-i18n="per_mo">/mo</span></p>
-                <p class="plan-trial" data-i18n="plan_trial">14-day free trial · Billed via Shopify</p>
+                <p class="plan-price"><span class="mono" data-price-monthly="$129" data-price-annual="$103">$129</span><span data-i18n="per_mo">/mo</span></p>
+                <p class="plan-trial" data-plan-note="multi_market" data-i18n="plan_trial">14-day free trial · Billed via Shopify</p>
               </div>
               <ul class="plan-features">
-                <li data-i18n="plan_m_1">Up to 5,000 variants per synchronous job</li>
+                <li data-i18n="plan_m_1">Up to 5,000 variants per reprice batch</li>
                 <li data-i18n="plan_m_2">200 rules across multi-currency suppliers</li>
                 <li data-i18n="plan_m_3">Multi-market VAT/GST, local FX floors &amp; Price List CSV</li>
-                <li data-i18n="plan_m_4">90-day rollback history (up to 150k rows)</li>
+                <li data-i18n="plan_m_4">90-day rollback history &amp; 30d Omnibus history</li>
               </ul>
               <a class="btn btn-secondary btn-block" href="./demo/?tab=markets" data-i18n="plan_m_cta">Explore Multi-Market Demo</a>
             </article>
@@ -402,7 +435,7 @@
       <div class="container footer-inner">
         <div class="footer-brand">
           <img src="./favicon.svg" alt="" width="24" height="24" />
-          <span>Inkbevel Margin Shield</span>
+          <span>Inkbevel Margin</span>
         </div>
         <div class="footer-links">
           <a href="#audit-tool" data-i18n="footer_audit">Free CSV Audit</a>

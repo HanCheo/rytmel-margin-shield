@@ -34,6 +34,8 @@ export interface CatalogVariant {
   inventoryItemId: string;
   price: number;
   compareAtPrice: number | null;
+  lowestPrice30d?: number | null;
+  lowestPrice30dObservedAt?: string | null;
   unitCost: number;
   monthlyUnits?: number;
 }
@@ -46,6 +48,7 @@ export interface CostRule {
   scopeValue: string;
   supplierCurrency: string;
   fxRateOverride: number | null;
+  fxBufferPct: number;
   dutyPct: number;
   freightFixed: number;
   freightPct: number;
@@ -73,16 +76,22 @@ export interface MarginEvaluation {
   supplierCurrency: string;
   baseUnitCost: number;
   fxMultiplier: number;
+  fxBufferPct: number;
   dutyPct: number;
   freightFixed: number;
   freightPct: number;
   landedCost: number;
+  breakEvenPrice: number | null;
   netRevenue: number;
   netMarginPct: number;
   targetFloorPct: number;
   recommendedPrice: number | null;
   priceDelta: number | null;
   status: MarginStatus;
+  lowestPrice30d: number | null;
+  omnibusViolation: boolean;
+  omnibusExcessDelta: number;
+  omnibusSafeCompareAt: number | null;
   monthlyUnits: number;
   monthlyBleed: number;
   projectedMonthlyProfitGain: number;
@@ -101,6 +110,7 @@ export interface AuditResponse {
     lossSkus: number;
     belowFloorSkus: number;
     healthySkus: number;
+    omnibusViolations: number;
     monthlyBleed: number;
     protectedMonthlyProfit: number;
     avgMarginPct: number;
@@ -115,6 +125,7 @@ export interface SupplierDiffItem {
   inventoryItemId: string | null;
   productTitle: string;
   currentPrice: number | null;
+  compareAtPrice: number | null;
   priorUnitCost: number | null;
   nextUnitCost: number;
   priorLandedCost: number | null;
@@ -182,4 +193,5 @@ export interface ShockParams {
   extraDutyPct: number;
   fxShockPct: number;
   extraFreightFixed: number;
+  fxBufferPct: number;
 }

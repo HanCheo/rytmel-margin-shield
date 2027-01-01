@@ -30,6 +30,7 @@ export function RulesPanel({
   const [scopeValue, setScopeValue] = useState('');
   const [supplierCurrency, setSupplierCurrency] = useState('EUR');
   const [fxRateOverride, setFxRateOverride] = useState('');
+  const [fxBufferPct, setFxBufferPct] = useState('2');
   const [dutyPct, setDutyPct] = useState('15');
   const [freightFixed, setFreightFixed] = useState('4.00');
   const [freightPct, setFreightPct] = useState('0');
@@ -47,6 +48,7 @@ export function RulesPanel({
     setScopeValue('');
     setSupplierCurrency('EUR');
     setFxRateOverride('');
+    setFxBufferPct('2');
     setDutyPct('15');
     setFreightFixed('4.00');
     setFreightPct('0');
@@ -65,6 +67,7 @@ export function RulesPanel({
     setScopeValue(rule.scopeType === 'all' ? '' : rule.scopeValue);
     setSupplierCurrency(rule.supplierCurrency);
     setFxRateOverride(rule.fxRateOverride !== null ? String(rule.fxRateOverride) : '');
+    setFxBufferPct(String(rule.fxBufferPct ?? 0));
     setDutyPct(String(rule.dutyPct));
     setFreightFixed(String(rule.freightFixed));
     setFreightPct(String(rule.freightPct));
@@ -90,7 +93,8 @@ export function RulesPanel({
         overrideNum !== null && Number.isFinite(overrideNum) && overrideNum > 0
           ? overrideNum
           : null,
-      dutyPct: Number(dutyPct) || 0,
+      fxBufferPct: Math.max(0, Number(fxBufferPct) || 0),
+      dutyPct: Math.max(0, Number(dutyPct) || 0),
       freightFixed: Number(freightFixed) || 0,
       freightPct: Number(freightPct) || 0,
       paymentFeePct: Number(paymentFeePct) || 0,
@@ -122,7 +126,7 @@ export function RulesPanel({
             </p>
           </div>
           <span className="chip">
-            FX: {fx.source === 'frankfurter' ? `Live Frankfurter (${fx.date})` : `Fallback (${fx.date})`}
+            FX: {fx.source === 'frankfurter' ? `Live Daily FX (${fx.date})` : `Fallback (${fx.date})`}
           </span>
         </div>
 
@@ -171,6 +175,7 @@ export function RulesPanel({
                     <td className="mono">
                       {rule.supplierCurrency}
                       {rule.fxRateOverride !== null ? ` (×${rule.fxRateOverride.toFixed(2)})` : ' (Live)'}
+                      {rule.fxBufferPct > 0 ? ` +${rule.fxBufferPct}% buf` : ''}
                     </td>
                     <td className="num mono">{rule.dutyPct.toFixed(1)}%</td>
                     <td className="num mono">
@@ -311,6 +316,18 @@ export function RulesPanel({
                 placeholder="Live FX"
                 value={fxRateOverride}
                 onChange={(e) => setFxRateOverride(e.target.value)}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="rule-fx-buffer">FX Volatility Buffer (%)</label>
+              <input
+                id="rule-fx-buffer"
+                type="number"
+                step="0.5"
+                min="0"
+                max="50"
+                value={fxBufferPct}
+                onChange={(e) => setFxBufferPct(e.target.value)}
               />
             </div>
             <div className="field">

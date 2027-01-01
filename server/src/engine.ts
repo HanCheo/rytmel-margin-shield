@@ -57,6 +57,7 @@ export async function evaluateCatalogForShop(
   shop: string,
   shock: ShockOverride = {},
   sessionToken?: string,
+  plan: PlanKey = 'free',
 ): Promise<{
   mode: 'live' | 'demo';
   fx: FxRates;
@@ -67,6 +68,7 @@ export async function evaluateCatalogForShop(
     lossSkus: number;
     belowFloorSkus: number;
     healthySkus: number;
+    omnibusViolations: number;
     monthlyBleed: number;
     protectedMonthlyProfit: number;
     avgMarginPct: number;
@@ -78,10 +80,30 @@ export async function evaluateCatalogForShop(
     getFxRates('USD'),
   ]);
 
-  const evaluations = variants.map((v) => evaluateVariantMargin(v, rules, fx, shock));
+  let hydratedVariants = variants;
+  if (mode === 'live' && normalizePlan(plan) !== 'free') {
+    await store.recordVariantPrices(
+      shop,
+      variants.map((v) => ({ variantId: v.variantId, price: v.price })),
+      plan,
+    );
+    const lowestMap = await store.getLowestPrices30d(shop);
+    hydratedVariants = variants.map((v) => {
+      const tracked = lowestMap.get(v.variantId);
+      const lowestPrice30d = tracked ? Math.min(tracked.price, v.price) : v.price;
+      return {
+        ...v,
+        lowestPrice30d,
+        lowestPrice30dObservedAt: tracked?.observedAt ?? new Date().toISOString(),
+      };
+    });
+  }
+
+  const evaluations = hydratedVariants.map((v) => evaluateVariantMargin(v, rules, fx, shock));
   const lossSkus = evaluations.filter((e) => e.status === 'loss').length;
   const belowFloorSkus = evaluations.filter((e) => e.status === 'below_floor').length;
   const healthySkus = evaluations.filter((e) => e.status === 'healthy').length;
+  const omnibusViolations = evaluations.filter((e) => e.omnibusViolation).length;
   const monthlyBleed = roundMoney(evaluations.reduce((sum, e) => sum + e.monthlyBleed, 0));
   const protectedMonthlyProfit = roundMoney(
     evaluations.reduce((sum, e) => sum + e.projectedMonthlyProfitGain, 0),
@@ -101,6 +123,7 @@ export async function evaluateCatalogForShop(
       lossSkus,
       belowFloorSkus,
       healthySkus,
+      omnibusViolations,
       monthlyBleed,
       protectedMonthlyProfit,
       avgMarginPct,
@@ -151,6 +174,7 @@ export async function previewSupplierCsvDiff(
         inventoryItemId: null,
         productTitle: 'Unmatched SKU',
         currentPrice: null,
+        compareAtPrice: null,
         priorUnitCost: null,
         nextUnitCost: row.cost,
         priorLandedCost: null,
@@ -180,12 +204,14 @@ export async function previewSupplierCsvDiff(
     );
     const nextFx = resolveFxMultiplier(row.currency || rule?.supplierCurrency || 'USD', fx, null);
 
+    const fxBufferPct = rule?.fxBufferPct ?? 0;
     const priorLandedCost = computeLandedCost(
       match.unitCost,
       priorFx,
       rule?.dutyPct ?? 0,
       rule?.freightFixed ?? 0,
       rule?.freightPct ?? 0,
+      fxBufferPct,
     );
     const nextLandedCost = computeLandedCost(
       row.cost,
@@ -193,6 +219,7 @@ export async function previewSupplierCsvDiff(
       dutyPct,
       freightFixed,
       freightPct,
+      fxBufferPct,
     );
     const priorMarginPct = computeNetMarginPct(
       match.price,
@@ -224,6 +251,7 @@ export async function previewSupplierCsvDiff(
       inventoryItemId: match.inventoryItemId,
       productTitle: match.productTitle,
       currentPrice: match.price,
+      compareAtPrice: match.compareAtPrice,
       priorUnitCost: match.unitCost,
       nextUnitCost: row.cost,
       priorLandedCost,
@@ -254,9 +282,16 @@ export async function applyRepriceJob(params: {
   if (proposals.length === 0) {
     throw new PlanLimitError('Select at least one variant to reprice.', 'EMPTY_SELECTION', 400);
   }
+  if (limits.maxVariantsPerJob <= 0) {
+    throw new PlanLimitError(
+      'Free Audit is preview-only with zero server storage. Upgrade to Shield ($49/mo) to apply live Shopify price updates with verified 1-click rollback.',
+      'FREE_PLAN_PREVIEW_ONLY',
+      403,
+    );
+  }
   if (proposals.length > limits.maxVariantsPerJob) {
     throw new PlanLimitError(
-      `Your ${limits.name} plan allows up to ${limits.maxVariantsPerJob} variants per synchronous job (${proposals.length} requested).`,
+      `Your ${limits.name} plan allows up to ${limits.maxVariantsPerJob} variants per reprice batch (${proposals.length} requested).`,
       'JOB_VARIANT_LIMIT',
       403,
     );
@@ -301,6 +336,12 @@ export async function applyRepriceJob(params: {
         ...v,
         price: p.nextPrice,
         compareAtPrice: p.nextCompareAtPrice,
+        lowestPrice30d:
+          v.lowestPrice30d === undefined || v.lowestPrice30d === null
+            ? p.nextPrice
+            : p.nextPrice < v.price - 0.001
+              ? Math.min(v.lowestPrice30d, p.nextPrice)
+              : v.lowestPrice30d,
         unitCost: updateUnitCost ? p.nextUnitCost : v.unitCost,
       };
     });
@@ -386,6 +427,13 @@ export async function applyRepriceJob(params: {
       await store.saveJob(partialJob, plan);
       throw costResult.error;
     }
+  }
+
+  const priceChanged = proposals
+    .filter((p) => Math.abs(p.nextPrice - p.priorPrice) > 0.001)
+    .map((p) => ({ variantId: p.variantId, price: p.nextPrice }));
+  if (priceChanged.length > 0) {
+    await store.recordVariantPrices(shop, priceChanged, plan);
   }
 
   const job: RepriceJob = {
@@ -509,8 +557,9 @@ export async function runSchedulerTick(store: Store): Promise<{
 
   for (const session of shops) {
     try {
-      const limits = PLAN_LIMITS[normalizePlan(session.plan)];
-      if (!limits.allowAutoReprice) continue;
+      const normalized = normalizePlan(session.plan);
+      const limits = PLAN_LIMITS[normalized];
+      if (normalized === 'free' || !limits.allowAutoReprice) continue;
 
       const rules = (await store.listRules(session.shop)).filter((r) => r.enabled && r.autoApply);
       if (rules.length === 0) continue;
@@ -564,7 +613,7 @@ export async function runSchedulerTick(store: Store): Promise<{
           store,
           shop: session.shop,
           plan: session.plan,
-          label: `Scheduled Margin Shield (${fx.date})`,
+          label: `Scheduled Inkbevel Margin (${fx.date})`,
           source: 'auto_rule',
           proposals: capped,
           updateUnitCost: false,

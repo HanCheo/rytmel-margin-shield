@@ -245,6 +245,10 @@ body {
   gap: 8px;
 }
 
+.banner-left svg {
+  flex-shrink: 0;
+}
+
 /* Buttons */
 .btn {
   display: inline-flex;
@@ -340,7 +344,7 @@ body {
 /* KPI Strip */
 .kpi-strip {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -737,6 +741,19 @@ body {
   color: var(--warn);
 }
 
+.status-omnibus {
+  background: #fff4eb;
+  color: var(--warn);
+  border: 1px solid #f4b685;
+}
+
+.status-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
 .status-healthy,
 .status-applied {
   background: var(--good-bg);
@@ -906,6 +923,12 @@ body {
   display: flex;
   align-items: baseline;
   gap: 4px;
+}
+
+.plan-billing-note {
+  margin: 0 0 6px;
+  font-size: 12px;
+  color: var(--ink-muted);
 }
 
 .plan-price-row .mono {

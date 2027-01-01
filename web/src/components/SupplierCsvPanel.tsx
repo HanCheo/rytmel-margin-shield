@@ -55,8 +55,8 @@ export function SupplierCsvPanel({
         variantTitle: 'Default Title',
         priorPrice: i.currentPrice!,
         nextPrice: i.recommendedPrice ?? i.currentPrice!,
-        priorCompareAtPrice: null,
-        nextCompareAtPrice: null,
+        priorCompareAtPrice: i.compareAtPrice,
+        nextCompareAtPrice: i.compareAtPrice,
         priorUnitCost: i.priorUnitCost ?? i.nextUnitCost,
         nextUnitCost: i.nextUnitCost,
         priorMarginPct: i.priorMarginPct ?? 0,
@@ -81,7 +81,7 @@ export function SupplierCsvPanel({
         <div>
           <h2>Supplier Cost CSV Diff &amp; Dry-Run</h2>
           <p className="panel-sub">
-            Compare incoming vendor cost sheets against live Shopify SKUs and landed-cost rules before mutating prices.
+            Compare incoming vendor cost sheets against your live Shopify SKUs and landed-cost rules before changing prices.
           </p>
         </div>
         <div className="toolbar-actions">
@@ -123,7 +123,7 @@ export function SupplierCsvPanel({
               checked={updateUnitCost}
               onChange={(e) => setUpdateUnitCost(e.target.checked)}
             />
-            <span>Also sync updated Unit Cost to Shopify InventoryItem</span>
+            <span>Also update Shopify product cost per item</span>
           </label>
           <div className="toolbar-actions">
             <button

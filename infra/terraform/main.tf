@@ -48,7 +48,7 @@ resource "google_artifact_registry_repository" "docker" {
   location      = var.region
   repository_id = var.service_name
   format        = "DOCKER"
-  description   = "Inkbevel Margin Shield container images"
+  description   = "Inkbevel Margin container images"
 
   cleanup_policies {
     id     = "delete-old"
@@ -76,7 +76,7 @@ resource "google_artifact_registry_repository" "docker" {
 resource "google_service_account" "runtime" {
   project      = var.project_id
   account_id   = "${var.service_name}-run"
-  display_name = "Inkbevel Margin Shield Cloud Run Runtime"
+  display_name = "Inkbevel Margin Cloud Run Runtime"
 
   depends_on = [
     terraform_data.personal_account_guard,
@@ -102,6 +102,15 @@ resource "google_firestore_field" "snapshot_ttl" {
   project    = var.project_id
   database   = google_firestore_database.default.name
   collection = "job_snapshots"
+  field      = "expiresAtDate"
+
+  ttl_config {}
+}
+
+resource "google_firestore_field" "price_history_ttl" {
+  project    = var.project_id
+  database   = google_firestore_database.default.name
+  collection = "price_history"
   field      = "expiresAtDate"
 
   ttl_config {}

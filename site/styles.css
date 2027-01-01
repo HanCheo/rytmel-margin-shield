@@ -155,6 +155,7 @@ a:hover {
 .lang-toggle {
   display: inline-flex;
   align-items: center;
+  flex-shrink: 0;
   padding: 2px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-strong);
@@ -172,6 +173,7 @@ a:hover {
   border-radius: 6px;
   cursor: pointer;
   line-height: 1.2;
+  white-space: nowrap;
   transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
 }
 
@@ -319,6 +321,8 @@ a:hover {
   border-radius: 999px;
   background: var(--accent);
   color: var(--ink);
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .formula-list {
@@ -515,7 +519,7 @@ a:hover {
 
 .controls-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 14px 16px;
   padding: 16px 20px;
 }
@@ -621,7 +625,7 @@ a:hover {
 /* Summary Strip */
 .summary-strip {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   border-bottom: 1px solid var(--border);
   background: var(--surface-subtle);
 }
@@ -903,6 +907,38 @@ a:hover {
   color: var(--emerald);
 }
 
+.status-omnibus {
+  background: var(--amber-bg);
+  color: var(--amber);
+  border: 1px solid #f4b685;
+}
+
+.status-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.cell-sub {
+  display: block;
+  margin-top: 2px;
+  font-size: 11.5px;
+  color: var(--ink-subtle);
+}
+
+.btn-clamp-active {
+  background: var(--amber-bg);
+  border-color: var(--accent);
+  color: var(--amber);
+}
+
+.billing-toggle {
+  display: inline-flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
 /* Capabilities Ledger */
 .ledger-rows {
   display: grid;
@@ -940,8 +976,8 @@ a:hover {
 /* Pricing */
 .pricing-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 20px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 18px;
 }
 
 .plan-card {
@@ -1062,22 +1098,32 @@ a:hover {
     gap: 24px;
   }
 
+  .controls-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
   .summary-strip {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .summary-cell:nth-child(2) {
-    border-right: 0;
-  }
-
-  .summary-cell:nth-child(1),
-  .summary-cell:nth-child(2) {
+  .summary-cell {
     border-bottom: 1px solid var(--border);
   }
 
-  .ledger-rows,
-  .pricing-grid {
+  .summary-cell:nth-child(2n) {
+    border-right: 0;
+  }
+
+  .summary-cell:last-child {
+    border-bottom: 0;
+  }
+
+  .ledger-rows {
     grid-template-columns: 1fr;
+  }
+
+  .pricing-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .ledger-row {
@@ -1105,21 +1151,24 @@ a:hover {
   }
 
   .brand-name {
-    font-size: 14px;
+    font-size: 13.5px;
+    white-space: nowrap;
   }
 
   .topbar-actions {
     gap: 6px;
+    flex-shrink: 0;
   }
 
   .topbar-actions .btn {
-    padding: 7px 11px;
-    font-size: 12.5px;
+    padding: 7px 10px;
+    font-size: 12px;
+    white-space: nowrap;
   }
 
   .lang-btn {
-    padding: 4px 7px;
-    font-size: 12px;
+    padding: 4px 6px;
+    font-size: 11.5px;
   }
 
   .hero {
@@ -1133,6 +1182,10 @@ a:hover {
   .controls-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     padding: 14px 16px;
+  }
+
+  .pricing-grid {
+    grid-template-columns: 1fr;
   }
 
   .advanced-summary {

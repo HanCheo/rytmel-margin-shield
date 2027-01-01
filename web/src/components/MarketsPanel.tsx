@@ -375,7 +375,7 @@ export function MarketsPanel({
         <div>
           <h2>Multi-Market Margin Floors &amp; Local FX Pricing</h2>
           <p className="panel-sub">
-            Preview VAT/GST-inclusive local prices and market duty surcharges across international Shopify Markets using live Frankfurter FX rates ({fx.date}).
+            Preview VAT/GST-inclusive local prices and market duty surcharges across international Shopify Markets using daily exchange rates ({fx.date}).
           </p>
         </div>
         <div className="toolbar-actions">

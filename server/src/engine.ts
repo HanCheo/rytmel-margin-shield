@@ -17,6 +17,7 @@ import {
 } from './landedCost.js';
 import {
   fetchShopifyCatalog,
+  fetchShopifyVariantsByIds,
   getValidAccessToken,
   pushShopifyInventoryCostsBounded,
   pushShopifyVariantPricesPartialSafe,
@@ -68,6 +69,7 @@ export async function evaluateCatalogForShop(
     lossSkus: number;
     belowFloorSkus: number;
     healthySkus: number;
+    mathImpossibleSkus: number;
     omnibusViolations: number;
     monthlyBleed: number;
     protectedMonthlyProfit: number;
@@ -103,6 +105,7 @@ export async function evaluateCatalogForShop(
   const lossSkus = evaluations.filter((e) => e.status === 'loss').length;
   const belowFloorSkus = evaluations.filter((e) => e.status === 'below_floor').length;
   const healthySkus = evaluations.filter((e) => e.status === 'healthy').length;
+  const mathImpossibleSkus = evaluations.filter((e) => e.mathImpossible).length;
   const omnibusViolations = evaluations.filter((e) => e.omnibusViolation).length;
   const monthlyBleed = roundMoney(evaluations.reduce((sum, e) => sum + e.monthlyBleed, 0));
   const protectedMonthlyProfit = roundMoney(
@@ -123,6 +126,7 @@ export async function evaluateCatalogForShop(
       lossSkus,
       belowFloorSkus,
       healthySkus,
+      mathImpossibleSkus,
       omnibusViolations,
       monthlyBleed,
       protectedMonthlyProfit,
@@ -173,6 +177,7 @@ export async function previewSupplierCsvDiff(
         productId: null,
         inventoryItemId: null,
         productTitle: 'Unmatched SKU',
+        supplierCurrency: row.currency || 'USD',
         currentPrice: null,
         compareAtPrice: null,
         priorUnitCost: null,
@@ -197,12 +202,12 @@ export async function previewSupplierCsvDiff(
     const floorPct = rule?.targetMarginFloorPct ?? DEFAULT_TARGET_FLOOR_PCT;
     const rounding = rule?.rounding ?? '.99';
 
-    const priorFx = resolveFxMultiplier(
-      rule?.supplierCurrency ?? 'USD',
-      fx,
-      rule?.fxRateOverride ?? null,
-    );
-    const nextFx = resolveFxMultiplier(row.currency || rule?.supplierCurrency || 'USD', fx, null);
+    const ruleCurrency = rule?.supplierCurrency ?? 'USD';
+    const effectiveCurrency = row.currency || ruleCurrency;
+    const priorFx = resolveFxMultiplier(ruleCurrency, fx, rule?.fxRateOverride ?? null);
+    const nextFxOverride =
+      row.currency && row.currency !== ruleCurrency ? null : (rule?.fxRateOverride ?? null);
+    const nextFx = resolveFxMultiplier(effectiveCurrency, fx, nextFxOverride);
 
     const fxBufferPct = rule?.fxBufferPct ?? 0;
     const priorLandedCost = computeLandedCost(
@@ -250,6 +255,7 @@ export async function previewSupplierCsvDiff(
       productId: match.productId,
       inventoryItemId: match.inventoryItemId,
       productTitle: match.productTitle,
+      supplierCurrency: effectiveCurrency,
       currentPrice: match.price,
       compareAtPrice: match.compareAtPrice,
       priorUnitCost: match.unitCost,
@@ -304,6 +310,47 @@ export async function applyRepriceJob(params: {
     );
   }
 
+  // Server-side numeric validation & compare-at normalization
+  const validatedProposals: RepriceProposalItem[] = proposals.map((p, idx) => {
+    if (!p || typeof p.variantId !== 'string' || !p.variantId.trim()) {
+      throw new PlanLimitError(`Proposal #${idx + 1} is missing a valid variantId.`, 'INVALID_PROPOSAL', 400);
+    }
+    const nextPrice = Number(p.nextPrice);
+    if (!Number.isFinite(nextPrice) || nextPrice <= 0) {
+      throw new PlanLimitError(
+        `Invalid nextPrice for ${p.sku || p.variantId}: must be a finite number > 0.`,
+        'INVALID_PROPOSAL',
+        400,
+      );
+    }
+    const nextUnitCost = Number(p.nextUnitCost);
+    if (!Number.isFinite(nextUnitCost) || nextUnitCost < 0) {
+      throw new PlanLimitError(
+        `Invalid nextUnitCost for ${p.sku || p.variantId}: must be a finite number >= 0.`,
+        'INVALID_PROPOSAL',
+        400,
+      );
+    }
+    let nextCompareAtPrice: number | null = null;
+    if (p.nextCompareAtPrice !== null && p.nextCompareAtPrice !== undefined) {
+      const cap = Number(p.nextCompareAtPrice);
+      if (!Number.isFinite(cap) || cap <= 0) {
+        throw new PlanLimitError(
+          `Invalid nextCompareAtPrice for ${p.sku || p.variantId}.`,
+          'INVALID_PROPOSAL',
+          400,
+        );
+      }
+      nextCompareAtPrice = cap > nextPrice + 0.005 ? roundMoney(cap) : null;
+    }
+    return {
+      ...p,
+      nextPrice: roundMoney(nextPrice),
+      nextUnitCost: roundMoney(nextUnitCost),
+      nextCompareAtPrice,
+    };
+  });
+
   const now = new Date();
   const expiresAt = new Date(
     now.getTime() + limits.snapshotRetentionDays * 24 * 60 * 60 * 1000,
@@ -326,9 +373,25 @@ export async function applyRepriceJob(params: {
 
   const session = shop === DEMO_SHOP ? null : await store.getShop(shop);
   if (!session) {
-    // Demo mode: mutate in-memory demo catalog atomically
+    // Demo mode: hydrate authoritative priors from demo catalog & mutate atomically
     const catalog = store.getDemoCatalog();
-    const byId = new Map(proposals.map((p) => [p.variantId, p]));
+    const demoById = new Map(catalog.map((v) => [v.variantId, v]));
+    const hydrated = validatedProposals.map((p) => {
+      const v = demoById.get(p.variantId);
+      if (!v) return p;
+      return {
+        ...p,
+        productId: v.productId,
+        inventoryItemId: v.inventoryItemId,
+        sku: v.sku,
+        productTitle: v.productTitle,
+        variantTitle: v.variantTitle,
+        priorPrice: v.price,
+        priorCompareAtPrice: v.compareAtPrice,
+        priorUnitCost: v.unitCost,
+      };
+    });
+    const byId = new Map(hydrated.map((p) => [p.variantId, p]));
     const updated = catalog.map((v) => {
       const p = byId.get(v.variantId);
       if (!p) return v;
@@ -339,7 +402,7 @@ export async function applyRepriceJob(params: {
         lowestPrice30d:
           v.lowestPrice30d === undefined || v.lowestPrice30d === null
             ? p.nextPrice
-            : p.nextPrice < v.price - 0.001
+            : p.nextPrice < v.price - 0.005
               ? Math.min(v.lowestPrice30d, p.nextPrice)
               : v.lowestPrice30d,
         unitCost: updateUnitCost ? p.nextUnitCost : v.unitCost,
@@ -356,20 +419,62 @@ export async function applyRepriceJob(params: {
       createdAt: now.toISOString(),
       revertedAt: null,
       expiresAt,
-      snapshots: proposals.map((p) => toSnapshot(p, updateUnitCost)),
+      snapshots: hydrated.map((p) => toSnapshot(p, updateUnitCost)),
     };
     await store.saveJob(job, plan);
     return job;
   }
 
-  // Live Shopify mode: Snapshot-first partial-safe mutation invariant
+  // Live Shopify mode: hydrate authoritative priors from Shopify, then persist snapshot-first
   const accessToken = await getValidAccessToken(store, shop, sessionToken);
-  const proposalByVariant = new Map(proposals.map((p) => [p.variantId, p]));
+  const liveVariants = await fetchShopifyVariantsByIds(
+    shop,
+    accessToken,
+    validatedProposals.map((p) => p.variantId),
+  );
+  const authoritativeProposals: RepriceProposalItem[] = validatedProposals.map((p) => {
+    const live = liveVariants.get(p.variantId);
+    if (!live) {
+      throw new PlanLimitError(
+        `Variant ${p.sku || p.variantId} was not found in Shopify store ${shop}.`,
+        'UNKNOWN_VARIANT',
+        400,
+      );
+    }
+    return {
+      ...p,
+      productId: live.productId,
+      inventoryItemId: live.inventoryItemId,
+      sku: live.sku || p.sku,
+      productTitle: live.productTitle || p.productTitle,
+      variantTitle: live.variantTitle || p.variantTitle,
+      priorPrice: live.price,
+      priorCompareAtPrice: live.compareAtPrice,
+      priorUnitCost: live.unitCost,
+    };
+  });
+
+  // Snapshot-first: persist pre-mutation rollback state BEFORE mutating Shopify
+  const preFlightJob: RepriceJob = {
+    id: jobId,
+    shop,
+    label,
+    status: 'partial',
+    source,
+    createdAt: now.toISOString(),
+    revertedAt: null,
+    expiresAt,
+    errorMessage: 'In-flight snapshot persisted before Shopify update',
+    snapshots: authoritativeProposals.map((p) => toSnapshot(p, false)),
+  };
+  await store.saveJob(preFlightJob, plan);
+
+  const proposalByVariant = new Map(authoritativeProposals.map((p) => [p.variantId, p]));
 
   const priceResult = await pushShopifyVariantPricesPartialSafe(
     shop,
     accessToken,
-    proposals.map((p) => ({
+    authoritativeProposals.map((p) => ({
       productId: p.productId,
       variantId: p.variantId,
       price: p.nextPrice,
@@ -383,26 +488,35 @@ export async function applyRepriceJob(params: {
         .map((u) => proposalByVariant.get(u.variantId))
         .filter((p): p is RepriceProposalItem => Boolean(p))
         .map((p) => toSnapshot(p, false));
-      const partialJob: RepriceJob = {
-        id: jobId,
+      await store.saveJob(
+        {
+          id: jobId,
+          shop,
+          label,
+          status: 'partial',
+          source,
+          createdAt: now.toISOString(),
+          revertedAt: null,
+          expiresAt,
+          errorMessage: priceResult.error.message,
+          snapshots: partialSnapshots,
+        },
+        plan,
+      );
+      await store.recordVariantPrices(
         shop,
-        label,
-        status: 'partial',
-        source,
-        createdAt: now.toISOString(),
-        revertedAt: null,
-        expiresAt,
-        errorMessage: priceResult.error.message,
-        snapshots: partialSnapshots,
-      };
-      await store.saveJob(partialJob, plan);
+        priceResult.succeeded.map((u) => ({ variantId: u.variantId, price: u.price })),
+        plan,
+      );
+    } else {
+      await store.deleteJob(shop, jobId);
     }
     throw priceResult.error;
   }
 
   const costMutatedIds = new Set<string>();
   if (updateUnitCost) {
-    const costChanges = proposals
+    const costChanges = authoritativeProposals
       .filter((p) => p.inventoryItemId && Math.abs(p.nextUnitCost - p.priorUnitCost) > 0.001)
       .map((p) => ({
         variantId: p.variantId,
@@ -422,14 +536,19 @@ export async function applyRepriceJob(params: {
         revertedAt: null,
         expiresAt,
         errorMessage: `Prices updated, but inventory cost update failed mid-flight: ${costResult.error.message}`,
-        snapshots: proposals.map((p) => toSnapshot(p, costMutatedIds.has(p.variantId))),
+        snapshots: authoritativeProposals.map((p) => toSnapshot(p, costMutatedIds.has(p.variantId))),
       };
       await store.saveJob(partialJob, plan);
+      await store.recordVariantPrices(
+        shop,
+        authoritativeProposals.map((p) => ({ variantId: p.variantId, price: p.nextPrice })),
+        plan,
+      );
       throw costResult.error;
     }
   }
 
-  const priceChanged = proposals
+  const priceChanged = authoritativeProposals
     .filter((p) => Math.abs(p.nextPrice - p.priorPrice) > 0.001)
     .map((p) => ({ variantId: p.variantId, price: p.nextPrice }));
   if (priceChanged.length > 0) {
@@ -445,7 +564,7 @@ export async function applyRepriceJob(params: {
     createdAt: now.toISOString(),
     revertedAt: null,
     expiresAt,
-    snapshots: proposals.map((p) => toSnapshot(p, costMutatedIds.has(p.variantId))),
+    snapshots: authoritativeProposals.map((p) => toSnapshot(p, costMutatedIds.has(p.variantId))),
   };
   await store.saveJob(job, plan);
   return job;
@@ -501,6 +620,14 @@ export async function revertRepriceJob(params: {
       compareAtPrice: s.priorCompareAtPrice,
     })),
   );
+  if (priceRestore.succeeded.length > 0) {
+    await store.recordVariantPrices(
+      shop,
+      priceRestore.succeeded.map((u) => ({ variantId: u.variantId, price: u.price })),
+      plan,
+    );
+  }
+
   if (priceRestore.error) {
     const restoredIds = new Set(priceRestore.succeeded.map((u) => u.variantId));
     const remaining = job.snapshots.filter((s) => !restoredIds.has(s.variantId));
@@ -528,6 +655,28 @@ export async function revertRepriceJob(params: {
   if (costRestores.length > 0) {
     const costRes = await pushShopifyInventoryCostsBounded(shop, accessToken, costRestores);
     if (costRes.error) {
+      const restoredCostIds = new Set(costRes.succeeded.map((u) => u.variantId));
+      const remainingCostSnapshots = job.snapshots
+        .filter(
+          (s) =>
+            s.inventoryItemId &&
+            Math.abs(s.priorUnitCost - s.nextUnitCost) > 0.001 &&
+            !restoredCostIds.has(s.variantId),
+        )
+        .map((s) => ({
+          ...s,
+          nextPrice: s.priorPrice,
+          nextCompareAtPrice: s.priorCompareAtPrice,
+        }));
+      await store.saveJob(
+        {
+          ...job,
+          status: 'partial',
+          errorMessage: `Prices restored, but inventory cost rollback failed for ${remainingCostSnapshots.length} variants: ${costRes.error.message}`,
+          snapshots: remainingCostSnapshots.length > 0 ? remainingCostSnapshots : job.snapshots,
+        },
+        plan,
+      );
       throw new Error(`Prices restored, but inventory cost rollback failed: ${costRes.error.message}`);
     }
   }
@@ -556,51 +705,78 @@ export async function runSchedulerTick(store: Store): Promise<{
   const errors: Array<{ shop: string; message: string }> = [];
 
   for (const session of shops) {
-    try {
-      const normalized = normalizePlan(session.plan);
-      const limits = PLAN_LIMITS[normalized];
-      if (normalized === 'free' || !limits.allowAutoReprice) continue;
+    const normalized = normalizePlan(session.plan);
+    const limits = PLAN_LIMITS[normalized];
+    if (normalized === 'free' || !limits.allowAutoReprice) continue;
 
+    const locked = await store.acquireSchedulerLock(session.shop, 180_000);
+    if (!locked) continue;
+
+    try {
       const rules = (await store.listRules(session.shop)).filter((r) => r.enabled && r.autoApply);
       if (rules.length === 0) continue;
 
       const accessToken = await getValidAccessToken(store, session.shop);
       const variants = await fetchShopifyCatalog(session.shop, accessToken);
+      await store.recordVariantPrices(
+        session.shop,
+        variants.map((v) => ({ variantId: v.variantId, price: v.price })),
+        session.plan,
+      );
+      const lowestMap = await store.getLowestPrices30d(session.shop);
 
       const proposals: RepriceProposalItem[] = [];
-      for (const variant of variants) {
+      for (const rawVariant of variants) {
         try {
+          const tracked = lowestMap.get(rawVariant.variantId);
+          const variant: CatalogVariant = {
+            ...rawVariant,
+            lowestPrice30d: tracked ? Math.min(tracked.price, rawVariant.price) : rawVariant.price,
+            lowestPrice30dObservedAt: tracked?.observedAt ?? new Date().toISOString(),
+          };
           const ev = evaluateVariantMargin(variant, rules, fx);
-          if (ev.appliedRuleId && ev.recommendedPrice !== null) {
-            const matchedRule = rules.find((r) => r.id === ev.appliedRuleId);
-            if (!matchedRule?.autoApply) continue;
-            proposals.push({
-              productId: variant.productId,
-              variantId: variant.variantId,
-              inventoryItemId: variant.inventoryItemId,
-              sku: variant.sku,
-              productTitle: variant.productTitle,
-              variantTitle: variant.variantTitle,
-              priorPrice: variant.price,
-              nextPrice: ev.recommendedPrice,
-              priorCompareAtPrice: variant.compareAtPrice,
-              nextCompareAtPrice: variant.compareAtPrice,
-              priorUnitCost: variant.unitCost,
-              nextUnitCost: variant.unitCost,
-              priorMarginPct: ev.netMarginPct,
-              nextMarginPct: computeNetMarginPct(
-                ev.recommendedPrice,
-                ev.landedCost,
-                matchedRule.paymentFeePct,
-                matchedRule.paymentFeeFixed,
-              ),
-              landedCost: ev.landedCost,
-            });
+          if (!ev.appliedRuleId) continue;
+          const matchedRule = rules.find((r) => r.id === ev.appliedRuleId);
+          if (!matchedRule?.autoApply) continue;
+
+          const nextPrice = ev.recommendedPrice ?? variant.price;
+          let nextCompareAtPrice: number | null = ev.omnibusViolation
+            ? ev.omnibusSafeCompareAt
+            : variant.compareAtPrice;
+          if (nextCompareAtPrice !== null && nextCompareAtPrice <= nextPrice + 0.005) {
+            nextCompareAtPrice = null;
           }
+
+          const priceChanged = ev.recommendedPrice !== null;
+          const compareAtChanged = nextCompareAtPrice !== variant.compareAtPrice;
+          if (!priceChanged && !compareAtChanged) continue;
+
+          proposals.push({
+            productId: variant.productId,
+            variantId: variant.variantId,
+            inventoryItemId: variant.inventoryItemId,
+            sku: variant.sku,
+            productTitle: variant.productTitle,
+            variantTitle: variant.variantTitle,
+            priorPrice: variant.price,
+            nextPrice,
+            priorCompareAtPrice: variant.compareAtPrice,
+            nextCompareAtPrice,
+            priorUnitCost: variant.unitCost,
+            nextUnitCost: variant.unitCost,
+            priorMarginPct: ev.netMarginPct,
+            nextMarginPct: computeNetMarginPct(
+              nextPrice,
+              ev.landedCost,
+              matchedRule.paymentFeePct,
+              matchedRule.paymentFeeFixed,
+            ),
+            landedCost: ev.landedCost,
+          });
         } catch (ruleErr) {
           errors.push({
             shop: session.shop,
-            message: `Variant ${variant.sku || variant.variantId}: ${
+            message: `Variant ${rawVariant.sku || rawVariant.variantId}: ${
               ruleErr instanceof Error ? ruleErr.message : String(ruleErr)
             }`,
           });
@@ -625,6 +801,8 @@ export async function runSchedulerTick(store: Store): Promise<{
         shop: session.shop,
         message: shopErr instanceof Error ? shopErr.message : String(shopErr),
       });
+    } finally {
+      await store.releaseSchedulerLock(session.shop);
     }
   }
 

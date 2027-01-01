@@ -11,7 +11,7 @@ import {
   ShieldAlert,
   SlidersHorizontal,
 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MarketsPanel } from './components/MarketsPanel';
 import { RulesPanel } from './components/RulesPanel';
 import { SupplierCsvPanel } from './components/SupplierCsvPanel';
@@ -27,7 +27,9 @@ import {
   revertJob,
   saveRule,
   subscribePlan,
+  syncBilling,
 } from './lib/apiClient';
+import { detectInitialLang, persistLang, t, type I18nKey, type Lang } from './lib/i18n';
 import { computeOmnibusCompliance, roundMoney } from './lib/landedCost';
 import type {
   AuditResponse,
@@ -44,25 +46,25 @@ import type {
 
 type TabKey = 'audit' | 'rules' | 'supplier' | 'markets' | 'history' | 'billing';
 
-const SHOCK_PRESETS: Array<{ id: string; label: string; shock: ShockParams }> = [
+const SHOCK_PRESETS: Array<{ id: string; labelKey: I18nKey; shock: ShockParams }> = [
   {
     id: 'baseline',
-    label: 'Baseline (0%)',
+    labelKey: 'preset_baseline',
     shock: { costChangePct: 0, extraDutyPct: 0, fxShockPct: 0, extraFreightFixed: 0, fxBufferPct: 0 },
   },
   {
     id: 'china_tariff',
-    label: 'China Tariff +25%',
+    labelKey: 'preset_china',
     shock: { costChangePct: 0, extraDutyPct: 25, fxShockPct: 0, extraFreightFixed: 0, fxBufferPct: 0 },
   },
   {
     id: 'eur_fx',
-    label: 'EUR/FX Spike +8% (+3% Buf)',
+    labelKey: 'preset_fx',
     shock: { costChangePct: 0, extraDutyPct: 0, fxShockPct: 8, extraFreightFixed: 0, fxBufferPct: 3 },
   },
   {
     id: 'supplier_freight',
-    label: 'Supplier +12% & Freight +$4',
+    labelKey: 'preset_supplier',
     shock: { costChangePct: 12, extraDutyPct: 0, fxShockPct: 0, extraFreightFixed: 4, fxBufferPct: 0 },
   },
 ];
@@ -101,13 +103,20 @@ function fmtWhole(v: number): string {
   return '$' + Math.round(v).toLocaleString('en-US');
 }
 
-function statusText(status: MarginStatus): string {
-  if (status === 'loss') return 'Loss';
-  if (status === 'below_floor') return 'Below Floor';
-  return 'Healthy';
+function statusText(lang: Lang, status: MarginStatus): string {
+  if (status === 'loss') return t(lang, 'status_loss');
+  if (status === 'below_floor') return t(lang, 'status_below_floor');
+  return t(lang, 'status_healthy');
+}
+
+function jobStatusText(lang: Lang, status: RepriceJob['status']): string {
+  if (status === 'applied') return t(lang, 'status_applied');
+  if (status === 'partial') return t(lang, 'status_partial');
+  return t(lang, 'status_reverted');
 }
 
 export function App() {
+  const [lang, setLang] = useState<Lang>(detectInitialLang);
   const [tab, setTab] = useState<TabKey>(getInitialTab);
   const [audit, setAudit] = useState<AuditResponse | null>(null);
   const [jobs, setJobs] = useState<RepriceJob[]>([]);
@@ -161,7 +170,38 @@ export function App() {
   );
 
   useEffect(() => {
-    void loadAll(shock);
+    persistLang(lang);
+  }, [lang]);
+
+  const billingSyncedRef = useRef(false);
+
+  useEffect(() => {
+    async function init() {
+      if (!IS_STATIC_DEMO && !billingSyncedRef.current) {
+        billingSyncedRef.current = true;
+        try {
+          const url = new URL(window.location.href);
+          if (url.searchParams.get('billing') === 'confirmed') {
+            url.searchParams.delete('billing');
+            window.history.replaceState(null, '', url.toString());
+            const synced = await syncBilling();
+            setNotice({
+              kind: 'good',
+              text: t(detectInitialLang(), 'notice_billing_synced', {
+                plan: synced.limits.name,
+              }),
+            });
+          }
+        } catch (err) {
+          setNotice({
+            kind: 'loss',
+            text: err instanceof Error ? err.message : 'Failed to sync subscription.',
+          });
+        }
+      }
+      await loadAll(shock);
+    }
+    void init();
   }, [loadAll, shock]);
 
   const ruleById = useMemo(
@@ -310,7 +350,7 @@ export function App() {
       const isClamped = e.omnibusViolation && clampOmnibusIds.has(e.variant.variantId);
       if (metrics.effectivePrice === null && !isClamped) continue;
       const nextPrice = metrics.effectivePrice ?? e.variant.price;
-      const nextCompareAtPrice = isClamped
+      const rawCompareAt = isClamped
         ? computeOmnibusCompliance(
             e.variant.price,
             e.variant.compareAtPrice,
@@ -318,6 +358,8 @@ export function App() {
             nextPrice,
           ).omnibusSafeCompareAt
         : e.variant.compareAtPrice;
+      const nextCompareAtPrice =
+        rawCompareAt !== null && rawCompareAt <= nextPrice + 0.005 ? null : rawCompareAt;
       items.push({
         productId: e.variant.productId,
         variantId: e.variant.variantId,
@@ -410,7 +452,7 @@ export function App() {
     });
     setNotice({
       kind: 'good',
-      text: `Queued EU Omnibus compare-at clamps to 30-day lowest prices for ${ids.length} SKUs. Open Dry-Run & Apply to commit with 1-click rollback.`,
+      text: t(lang, 'notice_omnibus_queued', { count: ids.length }),
     });
   }
 
@@ -452,7 +494,17 @@ export function App() {
       setDryRunOpen(false);
       setNotice({
         kind: 'good',
-        text: `Applied ${job.snapshots.length} updates${clampedCount > 0 ? ` (including ${clampedCount} Omnibus compare-at clamps)` : ''} with rollback snapshot (${job.id}).`,
+        text:
+          clampedCount > 0
+            ? t(lang, 'notice_applied_clamped', {
+                count: job.snapshots.length,
+                clamped: clampedCount,
+                jobId: job.id,
+              })
+            : t(lang, 'notice_applied', {
+                count: job.snapshots.length,
+                jobId: job.id,
+              }),
       });
       await loadAll(shock);
     } catch (err) {
@@ -472,7 +524,7 @@ export function App() {
     setNotice(null);
     try {
       await saveRule(rule);
-      setNotice({ kind: 'good', text: `Saved cost rule "${rule.name}".` });
+      setNotice({ kind: 'good', text: t(lang, 'notice_rule_saved', { name: rule.name }) });
       await loadAll(shock);
     } catch (err) {
       setNotice({
@@ -489,7 +541,7 @@ export function App() {
     setNotice(null);
     try {
       await deleteRule(ruleId);
-      setNotice({ kind: 'good', text: 'Deleted cost rule.' });
+      setNotice({ kind: 'good', text: t(lang, 'notice_rule_deleted') });
       await loadAll(shock);
     } catch (err) {
       setNotice({
@@ -508,7 +560,7 @@ export function App() {
       const job = await revertJob(jobId);
       setNotice({
         kind: 'good',
-        text: `Rolled back ${job.snapshots.length} variants to exact pre-change prices and costs.`,
+        text: t(lang, 'notice_rolled_back', { count: job.snapshots.length }),
       });
       await loadAll(shock);
     } catch (err) {
@@ -554,7 +606,7 @@ export function App() {
     setVendorFilter('');
     setStatusFilter('all');
     setShock({ costChangePct: 0, extraDutyPct: 0, fxShockPct: 0, extraFreightFixed: 0, fxBufferPct: 0 });
-    setNotice({ kind: 'good', text: 'Reset interactive demo catalog, rules, and snapshots.' });
+    setNotice({ kind: 'good', text: t(lang, 'notice_demo_reset') });
   }
 
   const violationCount = audit ? audit.summary.lossSkus + audit.summary.belowFloorSkus : 0;
@@ -567,7 +619,7 @@ export function App() {
             <img src="./favicon.svg" alt="" width={30} height={30} />
             <div>
               <h1 className="brand-title">Inkbevel Margin</h1>
-              <div className="brand-shop">{audit?.shop || 'Connecting store...'}</div>
+              <div className="brand-shop">{audit?.shop || t(lang, 'connecting_store')}</div>
             </div>
           </div>
 
@@ -576,19 +628,37 @@ export function App() {
               <>
                 <span className="chip chip-brand">{audit.limits.name}</span>
                 <span className="chip">
-                  {audit.mode === 'demo' ? 'Interactive Sandbox' : 'Shopify Live Store'}
+                  {audit.mode === 'demo' ? t(lang, 'mode_demo') : t(lang, 'mode_live')}
                 </span>
               </>
             )}
+            <div className="lang-toggle" role="group" aria-label="Language">
+              <button
+                type="button"
+                className={`lang-btn ${lang === 'en' ? 'is-active' : ''}`}
+                aria-pressed={lang === 'en'}
+                onClick={() => setLang('en')}
+              >
+                EN
+              </button>
+              <button
+                type="button"
+                className={`lang-btn ${lang === 'ko' ? 'is-active' : ''}`}
+                aria-pressed={lang === 'ko'}
+                onClick={() => setLang('ko')}
+              >
+                한국어
+              </button>
+            </div>
             {IS_STATIC_DEMO && (
               <>
                 <button type="button" className="btn btn-secondary btn-sm" onClick={handleResetDemo}>
                   <RefreshCw size={13} />
-                  Reset Demo
+                  {t(lang, 'btn_reset_demo')}
                 </button>
-                <a className="btn btn-secondary btn-sm" href="../">
+                <a className="btn btn-secondary btn-sm" href={`../?lang=${lang}`}>
                   <ArrowLeft size={13} />
-                  Free CSV Audit
+                  {t(lang, 'btn_free_audit')}
                 </a>
               </>
             )}
@@ -596,7 +666,7 @@ export function App() {
         </div>
       </header>
 
-      <nav className="tabs-bar" aria-label="Console views">
+      <nav className="tabs-bar" aria-label={t(lang, 'nav_views_aria')}>
         <div className="tabs-inner">
           <button
             type="button"
@@ -604,7 +674,7 @@ export function App() {
             onClick={() => setTab('audit')}
           >
             <ShieldAlert size={15} />
-            Guardrail Queue
+            {t(lang, 'tab_audit')}
             <span className="tab-badge mono">{violationCount}</span>
           </button>
           <button
@@ -613,7 +683,7 @@ export function App() {
             onClick={() => setTab('rules')}
           >
             <SlidersHorizontal size={15} />
-            Cost Rules &amp; FX
+            {t(lang, 'tab_rules')}
             <span className="tab-badge mono">{audit?.rules.length ?? 0}</span>
           </button>
           <button
@@ -622,7 +692,7 @@ export function App() {
             onClick={() => setTab('supplier')}
           >
             <FileSpreadsheet size={15} />
-            Supplier CSV Diff
+            {t(lang, 'tab_supplier')}
           </button>
           <button
             type="button"
@@ -630,7 +700,7 @@ export function App() {
             onClick={() => setTab('markets')}
           >
             <Globe size={15} />
-            Markets &amp; FX
+            {t(lang, 'tab_markets')}
             <span className="tab-badge mono">5</span>
           </button>
           <button
@@ -639,7 +709,7 @@ export function App() {
             onClick={() => setTab('history')}
           >
             <History size={15} />
-            Rollback History
+            {t(lang, 'tab_history')}
             <span className="tab-badge mono">{jobs.length}</span>
           </button>
           <button
@@ -648,7 +718,7 @@ export function App() {
             onClick={() => setTab('billing')}
           >
             <CreditCard size={15} />
-            Plans &amp; Billing
+            {t(lang, 'tab_billing')}
           </button>
         </div>
       </nav>
@@ -658,9 +728,7 @@ export function App() {
           <div className="banner banner-info">
             <div className="banner-left">
               <CheckCircle2 size={15} />
-              <span>
-                Running in full interactive sandbox mode with 24 cross-border SKUs, daily exchange rates, EU Omnibus 30-day checks, and 1-click rollback.
-              </span>
+              <span>{t(lang, 'banner_demo')}</span>
             </div>
           </div>
         )}
@@ -676,7 +744,7 @@ export function App() {
               className="btn btn-secondary btn-sm"
               onClick={() => setNotice(null)}
             >
-              Dismiss
+              {t(lang, 'btn_dismiss')}
             </button>
           </div>
         )}
@@ -685,19 +753,24 @@ export function App() {
           <>
             <div className="kpi-strip" aria-label="Catalog margin summary">
               <div className="kpi-cell">
-                <span className="kpi-label">Loss-Making SKUs</span>
+                <span className="kpi-label">{t(lang, 'kpi_loss')}</span>
                 <strong className="kpi-val val-loss mono">{audit.summary.lossSkus}</strong>
               </div>
               <div className="kpi-cell">
-                <span className="kpi-label">Below Floor SKUs</span>
+                <span className="kpi-label">{t(lang, 'kpi_below')}</span>
                 <strong className="kpi-val val-warn mono">{audit.summary.belowFloorSkus}</strong>
+                {audit.summary.mathImpossibleSkus > 0 && (
+                  <span className="sku-sub val-loss">
+                    {t(lang, 'kpi_impossible_sub', { count: audit.summary.mathImpossibleSkus })}
+                  </span>
+                )}
               </div>
               <div className="kpi-cell">
-                <span className="kpi-label">Healthy SKUs</span>
+                <span className="kpi-label">{t(lang, 'kpi_healthy')}</span>
                 <strong className="kpi-val val-good mono">{audit.summary.healthySkus}</strong>
               </div>
               <div className="kpi-cell">
-                <span className="kpi-label">EU Omnibus Risks</span>
+                <span className="kpi-label">{t(lang, 'kpi_omnibus')}</span>
                 <strong
                   className={`kpi-val mono ${audit.summary.omnibusViolations > 0 ? 'val-warn' : 'val-good'}`}
                 >
@@ -705,13 +778,17 @@ export function App() {
                 </strong>
               </div>
               <div className="kpi-cell">
-                <span className="kpi-label">Est. Monthly Bleed</span>
-                <strong className="kpi-val val-loss mono">{fmtWhole(audit.summary.monthlyBleed)}/mo</strong>
+                <span className="kpi-label">{t(lang, 'kpi_bleed')}</span>
+                <strong className="kpi-val val-loss mono">
+                  {fmtWhole(audit.summary.monthlyBleed)}
+                  {t(lang, 'per_mo_suffix')}
+                </strong>
               </div>
               <div className="kpi-cell">
-                <span className="kpi-label">Protected Monthly Profit</span>
+                <span className="kpi-label">{t(lang, 'kpi_protected')}</span>
                 <strong className="kpi-val val-good mono">
-                  +{fmtWhole(protectedMonthlyProfitLive)}/mo
+                  +{fmtWhole(protectedMonthlyProfitLive)}
+                  {t(lang, 'per_mo_suffix')}
                 </strong>
               </div>
             </div>
@@ -719,10 +796,8 @@ export function App() {
             <section className="panel">
               <div className="panel-head">
                 <div>
-                  <h2>Margin Violations &amp; Reprice Approval Queue</h2>
-                  <p className="panel-sub">
-                    Model tariff, supplier cost, and FX shocks on top of active rules, verify EU Omnibus 30-day lowest compare-at limits, then snapshot and apply.
-                  </p>
+                  <h2>{t(lang, 'queue_title')}</h2>
+                  <p className="panel-sub">{t(lang, 'queue_sub')}</p>
                 </div>
                 <div className="toolbar-actions">
                   {audit.summary.omnibusViolations > 0 && (
@@ -732,7 +807,7 @@ export function App() {
                       disabled={busy}
                       onClick={handleClampAllOmnibus}
                     >
-                      Clamp Compare-at to 30d Low ({audit.summary.omnibusViolations})
+                      {t(lang, 'btn_clamp_omnibus', { count: audit.summary.omnibusViolations })}
                     </button>
                   )}
                   <button
@@ -741,13 +816,13 @@ export function App() {
                     disabled={busy || selectedProposals.length === 0}
                     onClick={() => setDryRunOpen(true)}
                   >
-                    Dry-Run &amp; Apply ({selectedProposals.length} SKUs)
+                    {t(lang, 'btn_dry_run', { count: selectedProposals.length })}
                   </button>
                 </div>
               </div>
 
-              <div className="preset-bar" role="group" aria-label="Scenario presets">
-                <span className="preset-label">Scenario Presets</span>
+              <div className="preset-bar" role="group" aria-label={t(lang, 'presets_label')}>
+                <span className="preset-label">{t(lang, 'presets_label')}</span>
                 <div className="preset-chips">
                   {SHOCK_PRESETS.map((preset) => {
                     const active = sameShock(shock, preset.shock);
@@ -759,7 +834,7 @@ export function App() {
                         aria-pressed={active}
                         onClick={() => setShock({ ...preset.shock })}
                       >
-                        {preset.label}
+                        {t(lang, preset.labelKey)}
                       </button>
                     );
                   })}
@@ -768,7 +843,7 @@ export function App() {
 
               <div className="controls-row" aria-label="What-if shock simulator">
                 <div className="field">
-                  <label htmlFor="sim-cost">Additional Cost Shock (%)</label>
+                  <label htmlFor="sim-cost">{t(lang, 'sim_cost')}</label>
                   <input
                     id="sim-cost"
                     type="number"
@@ -782,7 +857,7 @@ export function App() {
                   />
                 </div>
                 <div className="field">
-                  <label htmlFor="sim-duty">Extra Tariff / Duty (%)</label>
+                  <label htmlFor="sim-duty">{t(lang, 'sim_duty')}</label>
                   <input
                     id="sim-duty"
                     type="number"
@@ -796,7 +871,7 @@ export function App() {
                   />
                 </div>
                 <div className="field">
-                  <label htmlFor="sim-fx">FX Adverse Shift (%)</label>
+                  <label htmlFor="sim-fx">{t(lang, 'sim_fx')}</label>
                   <input
                     id="sim-fx"
                     type="number"
@@ -810,7 +885,7 @@ export function App() {
                   />
                 </div>
                 <div className="field">
-                  <label htmlFor="sim-freight">Extra Freight ($/unit)</label>
+                  <label htmlFor="sim-freight">{t(lang, 'sim_freight')}</label>
                   <input
                     id="sim-freight"
                     type="number"
@@ -824,7 +899,7 @@ export function App() {
                   />
                 </div>
                 <div className="field">
-                  <label htmlFor="sim-fx-buffer">Extra FX Buffer (%)</label>
+                  <label htmlFor="sim-fx-buffer">{t(lang, 'sim_fx_buf')}</label>
                   <input
                     id="sim-fx-buffer"
                     type="number"
@@ -839,16 +914,24 @@ export function App() {
                 </div>
               </div>
 
+              {audit.summary.mathImpossibleSkus > 0 && (
+                <div className="panel-body" style={{ paddingBottom: 0 }}>
+                  <div className="banner banner-loss">
+                    {t(lang, 'math_impossible_banner', { count: audit.summary.mathImpossibleSkus })}
+                  </div>
+                </div>
+              )}
+
               <div className="toolbar">
                 <div className="toolbar-left">
                   <div className="pills" role="tablist" aria-label="Filter variants">
                     {(
                       [
-                        ['all', `All (${scopedCounts.all})`],
-                        ['loss', `Loss (${scopedCounts.loss})`],
-                        ['below_floor', `Below Floor (${scopedCounts.below})`],
-                        ['omnibus', `Omnibus Risk (${scopedCounts.omnibus})`],
-                        ['healthy', `Healthy (${scopedCounts.healthy})`],
+                        ['all', t(lang, 'pill_all', { count: scopedCounts.all })],
+                        ['loss', t(lang, 'pill_loss', { count: scopedCounts.loss })],
+                        ['below_floor', t(lang, 'pill_below', { count: scopedCounts.below })],
+                        ['omnibus', t(lang, 'pill_omnibus', { count: scopedCounts.omnibus })],
+                        ['healthy', t(lang, 'pill_healthy', { count: scopedCounts.healthy })],
                       ] as const
                     ).map(([key, label]) => (
                       <button
@@ -865,8 +948,8 @@ export function App() {
                     <input
                       type="search"
                       className="toolbar-input"
-                      placeholder="Search SKU, product, vendor, type…"
-                      aria-label="Search SKUs by SKU, product, vendor, or type"
+                      placeholder={t(lang, 'search_placeholder')}
+                      aria-label={t(lang, 'search_placeholder')}
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
                     />
@@ -876,7 +959,7 @@ export function App() {
                       value={vendorFilter}
                       onChange={(e) => setVendorFilter(e.target.value)}
                     >
-                      <option value="">All Vendors</option>
+                      <option value="">{t(lang, 'all_vendors')}</option>
                       {vendors.map((vendor) => (
                         <option key={vendor} value={vendor}>
                           {vendor}
@@ -893,15 +976,15 @@ export function App() {
                     onClick={() => setSelectedIds(new Set(visibleActionableIds))}
                   >
                     {searchQuery || vendorFilter || statusFilter !== 'all'
-                      ? `Select Filtered Violators (${visibleActionableIds.length})`
-                      : `Select All Violators (${visibleActionableIds.length})`}
+                      ? t(lang, 'btn_select_filtered', { count: visibleActionableIds.length })
+                      : t(lang, 'btn_select_all', { count: visibleActionableIds.length })}
                   </button>
                   <button
                     type="button"
                     className="btn btn-secondary btn-sm"
                     onClick={() => setSelectedIds(new Set())}
                   >
-                    Clear Selection
+                    {t(lang, 'btn_clear_selection')}
                   </button>
                 </div>
               </div>
@@ -911,16 +994,16 @@ export function App() {
                   <thead>
                     <tr>
                       <th style={{ width: 38 }}>
-                        <span className="sku-sub">Pick</span>
+                        <span className="sku-sub">{t(lang, 'th_pick')}</span>
                       </th>
-                      <th>SKU &amp; Product</th>
-                      <th>Applied Rule</th>
-                      <th className="num">Price</th>
-                      <th className="num">Landed Cost</th>
-                      <th className="num">Net Margin</th>
-                      <th className="num">Safe Price</th>
-                      <th className="num">Delta</th>
-                      <th>Status</th>
+                      <th>{t(lang, 'th_sku_product')}</th>
+                      <th>{t(lang, 'th_rule')}</th>
+                      <th className="num">{t(lang, 'th_price')}</th>
+                      <th className="num">{t(lang, 'th_landed')}</th>
+                      <th className="num">{t(lang, 'th_margin')}</th>
+                      <th className="num">{t(lang, 'th_safe')}</th>
+                      <th className="num">{t(lang, 'th_delta')}</th>
+                      <th>{t(lang, 'th_status')}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -967,29 +1050,34 @@ export function App() {
                               <span className="mono">{ev.variant.sku}</span> · {ev.variant.productTitle}
                             </div>
                             <div className="sku-sub">
-                              {ev.variant.vendor} · {ev.variant.productType} · Cost{' '}
+                              {ev.variant.vendor} · {ev.variant.productType} · {t(lang, 'cost_meta')}{' '}
                               {ev.baseUnitCost.toFixed(2)} {ev.supplierCurrency}
                             </div>
                           </td>
                           <td>
                             <div>{ev.appliedRuleName}</div>
                             <div className="sku-sub mono">
-                              Duty {ev.dutyPct}%{ev.fxBufferPct > 0 ? ` · FX Buf ${ev.fxBufferPct}%` : ''} · Floor {ev.targetFloorPct}%
+                              {t(lang, 'duty_meta')} {ev.dutyPct}%
+                              {ev.fxBufferPct > 0 ? ` · ${t(lang, 'fx_buf_meta')} ${ev.fxBufferPct}%` : ''} ·{' '}
+                              {t(lang, 'floor_meta')} {ev.targetFloorPct}%
                             </div>
                           </td>
                           <td className="num mono">
                             <div>{fmtMoney(ev.variant.price)}</div>
                             {ev.variant.compareAtPrice !== null && (
                               <div className="sku-sub">
-                                Was {fmtMoney(ev.variant.compareAtPrice)}
-                                {ev.lowestPrice30d !== null ? ` · 30d ${fmtMoney(ev.lowestPrice30d)}` : ''}
+                                {t(lang, 'was_meta')} {fmtMoney(ev.variant.compareAtPrice)}
+                                {ev.lowestPrice30d !== null
+                                  ? ` · ${t(lang, 'low30d_meta')} ${fmtMoney(ev.lowestPrice30d)}`
+                                  : ''}
                               </div>
                             )}
                           </td>
                           <td className="num mono">
                             <div>{fmtMoney(ev.landedCost)}</div>
                             <div className="sku-sub">
-                              Break-even {ev.breakEvenPrice !== null ? fmtMoney(ev.breakEvenPrice) : 'N/A'}
+                              {t(lang, 'break_even_meta')}{' '}
+                              {ev.breakEvenPrice !== null ? fmtMoney(ev.breakEvenPrice) : 'N/A'}
                             </div>
                           </td>
                           <td className={`num mono ${marginClass}`}>{ev.netMarginPct.toFixed(1)}%</td>
@@ -1026,36 +1114,40 @@ export function App() {
                                 </div>
                                 <div className="safe-price-meta mono">
                                   <span className={metrics.belowFloor ? 'val-warn' : 'val-good'}>
-                                    New {metrics.effectiveMarginPct.toFixed(1)}%
+                                    {t(lang, 'new_margin_meta')} {metrics.effectiveMarginPct.toFixed(1)}%
                                   </span>
                                   {metrics.belowFloor && (
-                                    <span className="inline-floor-warn">Below {ev.targetFloorPct}%</span>
+                                    <span className="inline-floor-warn">
+                                      {t(lang, 'below_floor_inline', { pct: ev.targetFloorPct })}
+                                    </span>
                                   )}
                                 </div>
                               </div>
+                            ) : ev.mathImpossible ? (
+                              <span className="status-pill status-loss">{t(lang, 'impossible_label')}</span>
                             ) : (
-                              <span className="mono">Keep</span>
+                              <span className="mono">{t(lang, 'keep_label')}</span>
                             )}
                           </td>
                           <td className="num mono">{deltaText}</td>
                           <td>
                             <div className="status-stack">
                               <span className={`status-pill status-${ev.status}`}>
-                                {statusText(ev.status)}
+                                {statusText(lang, ev.status)}
                               </span>
                               {ev.omnibusViolation && (
                                 <span
                                   className="status-pill status-omnibus mono"
                                   title={`Compare-at exceeds 30-day lowest (${fmtMoney(ev.lowestPrice30d)}) by ${fmtMoney(ev.omnibusExcessDelta)}`}
                                 >
-                                  Omnibus +{fmtMoney(ev.omnibusExcessDelta)}
+                                  {t(lang, 'omnibus_badge', { delta: fmtMoney(ev.omnibusExcessDelta) })}
                                 </span>
                               )}
                               {isClamped && (
                                 <span className="sku-sub mono">
                                   {clampedCompareAt !== null
-                                    ? `Clamp → ${fmtMoney(clampedCompareAt)}`
-                                    : 'Clear compare-at'}
+                                    ? t(lang, 'clamp_to', { price: fmtMoney(clampedCompareAt) })
+                                    : t(lang, 'clear_compare_at')}
                                 </span>
                               )}
                             </div>
@@ -1066,7 +1158,7 @@ export function App() {
                     {filteredEvaluations.length === 0 && (
                       <tr>
                         <td colSpan={9} className="empty-state">
-                          No SKUs match the current search and filter criteria.
+                          {t(lang, 'empty_audit')}
                         </td>
                       </tr>
                     )}
@@ -1079,6 +1171,7 @@ export function App() {
 
         {audit && tab === 'rules' && (
           <RulesPanel
+            lang={lang}
             rules={audit.rules}
             fx={audit.fx}
             limits={audit.limits}
@@ -1090,6 +1183,7 @@ export function App() {
 
         {tab === 'supplier' && (
           <SupplierCsvPanel
+            lang={lang}
             busy={busy}
             onPreviewCsv={previewSupplierCsv}
             onApplyProposals={async (params) => {
@@ -1099,7 +1193,10 @@ export function App() {
                 const job = await applyReprice(params);
                 setNotice({
                   kind: 'good',
-                  text: `Applied supplier CSV job (${job.snapshots.length} SKUs) with rollback snapshot ${job.id}.`,
+                  text: t(lang, 'notice_supplier_applied', {
+                    count: job.snapshots.length,
+                    jobId: job.id,
+                  }),
                 });
                 await loadAll(shock);
               } catch (err) {
@@ -1116,6 +1213,7 @@ export function App() {
 
         {audit && tab === 'markets' && (
           <MarketsPanel
+            lang={lang}
             evaluations={audit.evaluations}
             rules={audit.rules}
             fx={audit.fx}
@@ -1131,15 +1229,13 @@ export function App() {
           <section className="panel">
             <div className="panel-head">
               <div>
-                <h2>Snapshot-First Reprice History &amp; 1-Click Rollback</h2>
-                <p className="panel-sub">
-                  Every price or cost update saves exact prior values before updating Shopify, including partial mid-flight failures.
-                </p>
+                <h2>{t(lang, 'history_title')}</h2>
+                <p className="panel-sub">{t(lang, 'history_sub')}</p>
               </div>
             </div>
 
             {jobs.length === 0 ? (
-              <div className="empty-state">No reprice snapshots recorded yet.</div>
+              <div className="empty-state">{t(lang, 'history_empty')}</div>
             ) : (
               <div>
                 {jobs.map((job) => {
@@ -1150,13 +1246,15 @@ export function App() {
                         <div>
                           <div className="job-title">
                             {job.label}{' '}
-                            <span className={`status-pill status-${job.status}`}>{job.status}</span>
+                            <span className={`status-pill status-${job.status}`}>
+                              {jobStatusText(lang, job.status)}
+                            </span>
                           </div>
                           <div className="job-meta mono">
-                            {job.id} · {job.snapshots.length} variants · Created{' '}
-                            {new Date(job.createdAt).toLocaleString()}
+                            {job.id} · {t(lang, 'history_variants', { count: job.snapshots.length })} ·{' '}
+                            {t(lang, 'history_created')} {new Date(job.createdAt).toLocaleString()}
                             {job.revertedAt
-                              ? ` · Reverted ${new Date(job.revertedAt).toLocaleString()}`
+                              ? ` · ${t(lang, 'history_reverted')} ${new Date(job.revertedAt).toLocaleString()}`
                               : ''}
                           </div>
                         </div>
@@ -1166,7 +1264,7 @@ export function App() {
                             className="btn btn-secondary btn-sm"
                             onClick={() => setExpandedJobId(isOpen ? null : job.id)}
                           >
-                            {isOpen ? 'Hide Diff' : 'Inspect Snapshot'}
+                            {isOpen ? t(lang, 'btn_hide_diff') : t(lang, 'btn_inspect_snapshot')}
                           </button>
                           {job.status !== 'reverted' && (
                             <button
@@ -1176,7 +1274,7 @@ export function App() {
                               onClick={() => handleRevertJob(job.id)}
                             >
                               <RotateCcw size={13} />
-                              1-Click Rollback
+                              {t(lang, 'btn_rollback')}
                             </button>
                           )}
                         </div>
@@ -1186,13 +1284,13 @@ export function App() {
                           <table className="data-table">
                             <thead>
                               <tr>
-                                <th>SKU</th>
-                                <th>Product</th>
-                                <th className="num">Prior Price</th>
-                                <th className="num">Applied Price</th>
-                                <th className="num">Compare-At</th>
-                                <th className="num">Prior Cost</th>
-                                <th className="num">Applied Cost</th>
+                                <th>{t(lang, 'th_sku')}</th>
+                                <th>{t(lang, 'th_product')}</th>
+                                <th className="num">{t(lang, 'th_prior_price')}</th>
+                                <th className="num">{t(lang, 'th_applied_price')}</th>
+                                <th className="num">{t(lang, 'th_compare_at')}</th>
+                                <th className="num">{t(lang, 'th_prior_cost')}</th>
+                                <th className="num">{t(lang, 'th_applied_cost')}</th>
                               </tr>
                             </thead>
                             <tbody>
@@ -1205,7 +1303,7 @@ export function App() {
                                   <td className="num mono">
                                     {s.priorCompareAtPrice === s.nextCompareAtPrice
                                       ? fmtMoney(s.nextCompareAtPrice)
-                                      : `${fmtMoney(s.priorCompareAtPrice)} → ${s.nextCompareAtPrice !== null ? fmtMoney(s.nextCompareAtPrice) : 'Clear'}`}
+                                      : `${fmtMoney(s.priorCompareAtPrice)} → ${s.nextCompareAtPrice !== null ? fmtMoney(s.nextCompareAtPrice) : t(lang, 'clear_short')}`}
                                   </td>
                                   <td className="num mono">{fmtMoney(s.priorUnitCost)}</td>
                                   <td className="num mono">{fmtMoney(s.nextUnitCost)}</td>
@@ -1227,9 +1325,9 @@ export function App() {
           <section className="panel">
             <div className="panel-head">
               <div>
-                <h2>Plans &amp; Shopify Billing</h2>
+                <h2>{t(lang, 'billing_title')}</h2>
                 <p className="panel-sub">
-                  14-day free trial on all paid plans. Support:{' '}
+                  {t(lang, 'billing_sub')}{' '}
                   <a href="mailto:support@inkbevel.com">support@inkbevel.com</a> ·{' '}
                   <a href="https://inkbevel.com" target="_blank" rel="noopener noreferrer">
                     inkbevel.com
@@ -1242,14 +1340,14 @@ export function App() {
                   className={`pill ${billingInterval === 'EVERY_30_DAYS' ? 'is-active' : ''}`}
                   onClick={() => setBillingInterval('EVERY_30_DAYS')}
                 >
-                  Monthly
+                  {t(lang, 'bill_monthly')}
                 </button>
                 <button
                   type="button"
                   className={`pill ${billingInterval === 'ANNUAL' ? 'is-active' : ''}`}
                   onClick={() => setBillingInterval('ANNUAL')}
                 >
-                  Annual (Save 20%)
+                  {t(lang, 'bill_annual')}
                 </button>
               </div>
             </div>
@@ -1267,42 +1365,54 @@ export function App() {
                       <div>
                         <div className="toolbar-actions" style={{ justifyContent: 'space-between' }}>
                           <h3>{p.name}</h3>
-                          {isCurrent && <span className="chip chip-brand">Current</span>}
+                          {isCurrent && (
+                            <span className="chip chip-brand">{t(lang, 'plan_current_chip')}</span>
+                          )}
                         </div>
                         <div className="plan-price-row">
                           <span className="mono">{price}</span>
-                          <span>/mo</span>
+                          <span>{t(lang, 'per_mo_suffix')}</span>
                         </div>
                         <p className="plan-billing-note">
                           {p.key === 'free'
-                            ? 'Free forever · Zero server storage'
+                            ? t(lang, 'plan_free_note')
                             : billingInterval === 'ANNUAL'
-                              ? `Billed $${p.annualPrice.toLocaleString()}/yr (20% off)`
-                              : `14-day free trial · $${p.annualPrice.toLocaleString()}/yr annually`}
+                              ? t(lang, 'plan_annual_note', {
+                                  price: p.annualPrice.toLocaleString(),
+                                })
+                              : t(lang, 'plan_monthly_note', {
+                                  price: p.annualPrice.toLocaleString(),
+                                })}
                         </p>
                         <ul className="plan-list">
                           {p.key === 'free' ? (
                             <>
-                              <li>100% browser-side CSV Margin &amp; Omnibus audit</li>
-                              <li>Up to {p.maxRules} landed-cost rules (preview only)</li>
-                              <li>Zero server storage ($0 forever)</li>
-                              <li>Read-only dry-run preview (upgrade to apply prices)</li>
-                              <li>Live Multi-Market preview</li>
+                              <li>{t(lang, 'plan_f_1')}</li>
+                              <li>{t(lang, 'plan_f_2', { maxRules: p.maxRules })}</li>
+                              <li>{t(lang, 'plan_f_3')}</li>
+                              <li>{t(lang, 'plan_f_4')}</li>
+                              <li>{t(lang, 'plan_f_5')}</li>
                             </>
                           ) : (
                             <>
-                              <li>Up to {p.maxVariantsPerJob.toLocaleString()} variants / reprice batch</li>
-                              <li>Up to {p.maxRules} landed-cost &amp; FX buffer rules</li>
-                              <li>{p.snapshotRetentionDays}-day rollback snapshots + 30d Omnibus tracking</li>
+                              <li>
+                                {t(lang, 'plan_p_1', {
+                                  maxVariants: p.maxVariantsPerJob.toLocaleString(),
+                                })}
+                              </li>
+                              <li>{t(lang, 'plan_p_2', { maxRules: p.maxRules })}</li>
+                              <li>
+                                {t(lang, 'plan_p_3', { days: p.snapshotRetentionDays })}
+                              </li>
                               <li>
                                 {p.allowAutoReprice
-                                  ? 'Scheduled FX & tariff auto-repricing'
-                                  : 'Manual dry-run queue + per-SKU overrides'}
+                                  ? t(lang, 'plan_p_4_auto')
+                                  : t(lang, 'plan_p_4_manual')}
                               </li>
                               <li>
                                 {p.allowMultiMarket
-                                  ? 'Multi-market VAT/GST, local FX floors & Price List CSV'
-                                  : 'Single primary store market (live Multi-Market preview)'}
+                                  ? t(lang, 'plan_p_5_mm')
+                                  : t(lang, 'plan_p_5_single')}
                               </li>
                             </>
                           )}
@@ -1310,7 +1420,9 @@ export function App() {
                       </div>
                       {p.key === 'free' ? (
                         <button type="button" className="btn btn-secondary" disabled>
-                          {isCurrent ? 'Active Free Tier' : 'Included Free Tier'}
+                          {isCurrent
+                            ? t(lang, 'btn_free_active')
+                            : t(lang, 'btn_free_included')}
                         </button>
                       ) : (
                         <button
@@ -1319,7 +1431,9 @@ export function App() {
                           disabled={busy || isCurrent}
                           onClick={() => handleSubscribe(p.key as BillingTier)}
                         >
-                          {isCurrent ? 'Current Plan' : `Start 14-Day Trial (${p.name})`}
+                          {isCurrent
+                            ? t(lang, 'btn_current_plan')
+                            : t(lang, 'btn_start_trial', { name: p.name })}
                         </button>
                       )}
                     </article>
@@ -1336,10 +1450,8 @@ export function App() {
           <div className="modal-box">
             <div className="panel-head">
               <div>
-                <h2>Dry-Run Approval Queue ({selectedProposals.length} SKUs)</h2>
-                <p className="panel-sub">
-                  A full rollback snapshot will be persisted before applying these safe prices.
-                </p>
+                <h2>{t(lang, 'modal_title', { count: selectedProposals.length })}</h2>
+                <p className="panel-sub">{t(lang, 'modal_sub')}</p>
               </div>
             </div>
             <div className="modal-body">
@@ -1347,13 +1459,13 @@ export function App() {
                 <table className="data-table" style={{ minWidth: 560 }}>
                   <thead>
                     <tr>
-                      <th>SKU</th>
-                      <th>Product</th>
-                      <th className="num">Prior Price</th>
-                      <th className="num">New Price</th>
-                      <th className="num">Compare-At</th>
-                      <th className="num">Landed Cost</th>
-                      <th className="num">New Margin %</th>
+                      <th>{t(lang, 'th_sku')}</th>
+                      <th>{t(lang, 'th_product')}</th>
+                      <th className="num">{t(lang, 'th_prior_price')}</th>
+                      <th className="num">{t(lang, 'th_new_price')}</th>
+                      <th className="num">{t(lang, 'th_compare_at')}</th>
+                      <th className="num">{t(lang, 'th_landed')}</th>
+                      <th className="num">{t(lang, 'th_new_margin')}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1362,18 +1474,22 @@ export function App() {
                         <td className="mono">{p.sku}</td>
                         <td>
                           {p.productTitle}
-                          {p.isCustom && <span className="chip" style={{ marginLeft: 6 }}>Custom</span>}
+                          {p.isCustom && (
+                            <span className="chip" style={{ marginLeft: 6 }}>
+                              {t(lang, 'chip_custom')}
+                            </span>
+                          )}
                           {p.omnibusClamped && (
                             <span className="status-pill status-omnibus" style={{ marginLeft: 6 }}>
-                              Omnibus Clamp
+                              {t(lang, 'chip_omnibus_clamp')}
                             </span>
                           )}
                         </td>
                         <td className="num mono">{fmtMoney(p.priorPrice)}</td>
                         <td className="num mono val-good">{fmtMoney(p.nextPrice)}</td>
                         <td className="num mono">
-                          {p.omnibusClamped
-                            ? `${fmtMoney(p.priorCompareAtPrice)} → ${p.nextCompareAtPrice !== null ? fmtMoney(p.nextCompareAtPrice) : 'Clear'}`
+                          {p.omnibusClamped || p.priorCompareAtPrice !== p.nextCompareAtPrice
+                            ? `${fmtMoney(p.priorCompareAtPrice)} → ${p.nextCompareAtPrice !== null ? fmtMoney(p.nextCompareAtPrice) : t(lang, 'clear_short')}`
                             : fmtMoney(p.nextCompareAtPrice)}
                         </td>
                         <td className="num mono">{fmtMoney(p.landedCost)}</td>
@@ -1392,7 +1508,7 @@ export function App() {
               </div>
               {audit && audit.limits.maxVariantsPerJob <= 0 && (
                 <div className="banner banner-loss" style={{ marginTop: 12 }}>
-                  Free Audit is preview-only with zero server storage. Upgrade to Shield ($49/mo) to apply live Shopify updates with 1-click rollback.
+                  {t(lang, 'modal_free_warn')}
                 </div>
               )}
             </div>
@@ -1402,7 +1518,7 @@ export function App() {
                 className="btn btn-secondary"
                 onClick={() => setDryRunOpen(false)}
               >
-                Cancel
+                {t(lang, 'btn_cancel')}
               </button>
               <button
                 type="button"
@@ -1410,7 +1526,7 @@ export function App() {
                 disabled={busy || (audit !== null && audit.limits.maxVariantsPerJob <= 0)}
                 onClick={handleConfirmApply}
               >
-                Snapshot &amp; Apply {selectedProposals.length} Updates
+                {t(lang, 'btn_snapshot_apply', { count: selectedProposals.length })}
               </button>
             </div>
           </div>

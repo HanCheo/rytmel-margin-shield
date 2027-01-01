@@ -24,6 +24,8 @@ COPY --from=builder /app/server/package*.json ./
 RUN npm ci --omit=dev
 COPY --from=builder /app/server/dist ./dist
 COPY --from=builder /app/web/dist ../web/dist
+RUN chown -R node:node /app
+USER node
 
 EXPOSE 8080
 CMD ["node", "dist/index.js"]

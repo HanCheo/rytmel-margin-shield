@@ -40,7 +40,13 @@ variable "shopify_api_secret" {
 variable "cron_secret" {
   type        = string
   sensitive   = true
-  description = "Shared secret sent by Cloud Scheduler in X-Cron-Secret"
+  description = "Optional legacy shared secret fallback for X-Cron-Secret (Cloud Scheduler authenticates via OIDC)"
+}
+
+variable "firestore_delete_protection" {
+  type        = bool
+  default     = true
+  description = "Protect Firestore default database from accidental deletion"
 }
 
 variable "max_instances" {

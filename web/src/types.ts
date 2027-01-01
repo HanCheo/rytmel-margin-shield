@@ -87,6 +87,7 @@ export interface MarginEvaluation {
   targetFloorPct: number;
   recommendedPrice: number | null;
   priceDelta: number | null;
+  mathImpossible: boolean;
   status: MarginStatus;
   lowestPrice30d: number | null;
   omnibusViolation: boolean;
@@ -110,6 +111,7 @@ export interface AuditResponse {
     lossSkus: number;
     belowFloorSkus: number;
     healthySkus: number;
+    mathImpossibleSkus: number;
     omnibusViolations: number;
     monthlyBleed: number;
     protectedMonthlyProfit: number;
@@ -124,6 +126,7 @@ export interface SupplierDiffItem {
   productId: string | null;
   inventoryItemId: string | null;
   productTitle: string;
+  supplierCurrency: string;
   currentPrice: number | null;
   compareAtPrice: number | null;
   priorUnitCost: number | null;

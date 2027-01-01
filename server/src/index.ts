@@ -15,7 +15,7 @@ import {
   createShopifySubscription,
   ensureShopSessionViaTokenExchange,
   exchangeAccessToken,
-  fetchActiveSubscriptionPlan,
+  fetchActiveSubscription,
   getValidAccessToken,
   isValidShopDomain,
   verifyQueryHmac,
@@ -36,7 +36,7 @@ const PORT = Number(process.env.PORT) || 8080;
 const SCOPES =
   process.env.SCOPES ||
   'read_products,write_products,read_inventory,write_inventory,read_markets';
-const WEBHOOK_WORK_TIMEOUT_MS = 3500;
+const OAUTH_STATE_COOKIE = 'inkbevel_oauth_state';
 
 const store = createStore();
 await store.init();
@@ -48,12 +48,37 @@ app.set('trust proxy', 1);
 app.use('/api/webhooks', express.raw({ type: 'application/json' }));
 app.use(express.json({ limit: '2mb' }));
 
-// CORS for separated dev origins
+function isAllowedOrigin(origin: string | undefined): boolean {
+  if (!origin) return false;
+  const configuredOrigins = [
+    process.env.HOST,
+    process.env.SHOPIFY_APP_URL,
+    ...(process.env.ALLOWED_ORIGINS?.split(',') ?? []),
+  ]
+    .map((v) => v?.trim().replace(/\/$/, ''))
+    .filter((v): v is string => Boolean(v));
+  if (configuredOrigins.includes(origin)) return true;
+  if (origin === 'https://admin.shopify.com') return true;
+  if (/^https:\/\/[a-z0-9][a-z0-9-]*\.myshopify\.com$/i.test(origin)) return true;
+  if (
+    process.env.NODE_ENV !== 'production' &&
+    /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin)
+  ) {
+    return true;
+  }
+  return false;
+}
+
+// Strict origin allowlist CORS
 app.use((req, res, next) => {
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET,POST,DELETE,OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type,Authorization');
-  res.setHeader('Access-Control-Expose-Headers', 'X-Shopify-Retry-Invalid-Session-Request');
+  const origin = req.get('origin');
+  res.setHeader('Vary', 'Origin');
+  if (origin && isAllowedOrigin(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Access-Control-Allow-Methods', 'GET,POST,DELETE,OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type,Authorization');
+    res.setHeader('Access-Control-Expose-Headers', 'X-Shopify-Retry-Invalid-Session-Request');
+  }
   if (req.method === 'OPTIONS') {
     res.sendStatus(204);
     return;
@@ -61,17 +86,24 @@ app.use((req, res, next) => {
   next();
 });
 
-// CSP frame-ancestors for Shopify Admin embedding
+// Hardened CSP + Shopify Admin frame-ancestors
 app.use((req, res, next) => {
   const shop = typeof req.query.shop === 'string' ? req.query.shop.toLowerCase() : '';
-  if (shop && isValidShopDomain(shop)) {
-    res.setHeader(
-      'Content-Security-Policy',
-      `frame-ancestors https://${shop} https://admin.shopify.com;`,
-    );
-  } else {
-    res.setHeader('Content-Security-Policy', 'frame-ancestors https://admin.shopify.com;');
-  }
+  const frameAncestors =
+    shop && isValidShopDomain(shop)
+      ? `https://${shop} https://admin.shopify.com`
+      : 'https://admin.shopify.com';
+  res.setHeader(
+    'Content-Security-Policy',
+    [
+      "default-src 'self'",
+      "script-src 'self' https://cdn.shopify.com",
+      "style-src 'self' 'unsafe-inline'",
+      "img-src 'self' data: https:",
+      "connect-src 'self' https://api.frankfurter.dev https://*.myshopify.com",
+      `frame-ancestors ${frameAncestors}`,
+    ].join('; ') + ';',
+  );
   next();
 });
 
@@ -82,7 +114,43 @@ function resolveHost(req: express.Request): string {
   return host ? `${req.protocol}://${host}` : `http://localhost:${PORT}`;
 }
 
-function isAuthorizedCron(headerValue: string | undefined): boolean {
+function parseCookies(header: string | undefined): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!header) return out;
+  for (const part of header.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx <= 0) continue;
+    const key = part.slice(0, idx).trim();
+    const val = part.slice(idx + 1).trim();
+    if (key) out[key] = decodeURIComponent(val);
+  }
+  return out;
+}
+
+function signOAuthState(state: string, secret: string): string {
+  return crypto.createHmac('sha256', secret).update(state).digest('hex');
+}
+
+function verifyOAuthState(
+  queryState: string,
+  cookieValue: string | undefined,
+  secret: string,
+): boolean {
+  if (!queryState || !cookieValue || !secret) return false;
+  const parts = cookieValue.split('.');
+  if (parts.length !== 2) return false;
+  const [cookieState, cookieSig] = parts;
+  if (!cookieState || !cookieSig) return false;
+  const expectedSig = signOAuthState(cookieState, secret);
+  const a = Buffer.from(queryState, 'utf8');
+  const b = Buffer.from(cookieState, 'utf8');
+  const sigA = Buffer.from(cookieSig, 'utf8');
+  const sigB = Buffer.from(expectedSig, 'utf8');
+  if (a.length !== b.length || sigA.length !== sigB.length) return false;
+  return crypto.timingSafeEqual(a, b) && crypto.timingSafeEqual(sigA, sigB);
+}
+
+function isAuthorizedCronSecret(headerValue: string | undefined): boolean {
   const expected = process.env.CRON_SECRET;
   if (!expected || !headerValue) return false;
   const a = crypto.createHash('sha256').update(expected).digest();
@@ -90,11 +158,55 @@ function isAuthorizedCron(headerValue: string | undefined): boolean {
   return crypto.timingSafeEqual(a, b);
 }
 
-function withTimeout<T>(work: Promise<T>, ms: number): Promise<T | null> {
-  return Promise.race([
-    work,
-    new Promise<null>((resolve) => setTimeout(() => resolve(null), ms)),
-  ]);
+async function isAuthorizedGoogleOidc(req: express.Request): Promise<boolean> {
+  const authHeader = req.get('authorization') ?? '';
+  if (!authHeader.startsWith('Bearer ')) return false;
+  const idToken = authHeader.slice(7).trim();
+  if (!idToken) return false;
+
+  try {
+    const res = await fetch(
+      `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(idToken)}`,
+      { signal: AbortSignal.timeout(5_000) },
+    );
+    if (!res.ok) return false;
+    const payload = (await res.json()) as {
+      aud?: string;
+      email?: string;
+      email_verified?: string | boolean;
+      iss?: string;
+      exp?: string;
+    };
+    const validIssuer =
+      payload.iss === 'https://accounts.google.com' || payload.iss === 'accounts.google.com';
+    const expSec = Number(payload.exp);
+    if (!validIssuer || !Number.isFinite(expSec) || expSec * 1000 <= Date.now()) {
+      return false;
+    }
+    const expectedAud = (process.env.CLOUD_RUN_SERVICE_URL?.trim() || resolveHost(req)).replace(
+      /\/$/,
+      '',
+    );
+    const tokenAud = (payload.aud ?? '').replace(/\/$/, '');
+    if (!tokenAud || (tokenAud !== expectedAud && !tokenAud.startsWith(`${expectedAud}/`))) {
+      return false;
+    }
+    const expectedEmail = process.env.CRON_SERVICE_ACCOUNT_EMAIL?.trim().toLowerCase();
+    if (expectedEmail) {
+      const verified = payload.email_verified === true || payload.email_verified === 'true';
+      if (!verified || payload.email?.toLowerCase() !== expectedEmail) {
+        return false;
+      }
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function isAuthorizedCronRequest(req: express.Request): Promise<boolean> {
+  if (isAuthorizedCronSecret(req.get('X-Cron-Secret'))) return true;
+  return isAuthorizedGoogleOidc(req);
 }
 
 function escapeHtmlAttr(value: string): string {
@@ -194,11 +306,12 @@ app.get('/privacy', (_req, res) => {
     <p>Inkbevel Margin calculates landed costs, tariff and FX margin risk, EU Omnibus 30-day lowest-price compliance, and safe repricing updates for Shopify merchants.</p>
     <h2>Data Stored</h2>
     <ul>
-      <li>Shopify store domain (<code>*.myshopify.com</code>) and encrypted store access credentials.</li>
-      <li>Merchant-configured landed-cost rules, rolling 30-day lowest product prices, and pre-change rollback snapshots (paid plans only; Free Audit stores zero catalog snapshots).</li>
+      <li><strong>Standalone Browser CSV Audit</strong>: 100% local in your browser with zero server storage and zero file uploads.</li>
+      <li><strong>Installed Shopify Free Preview</strong>: Stores your Shopify store domain (<code>*.myshopify.com</code>), AES-256-GCM encrypted access credentials, and up to 3 landed-cost rules; stores zero catalog data, zero 30-day price history, and zero rollback snapshots.</li>
+      <li><strong>Paid Plans (Shield, Automation, Multi-Market)</strong>: Stores landed-cost rules, rolling 30-day lowest product prices (EU Omnibus compliance), and pre-change rollback snapshots.</li>
     </ul>
     <h2>Customer Personal Data</h2>
-    <p>Inkbevel Margin does <strong>not</strong> collect, read, or store Shopify customer personal data. The standalone Free CSV Margin Risk Audit runs 100% locally in your browser with zero file upload.</p>
+    <p>Inkbevel Margin does <strong>not</strong> collect, read, or store Shopify customer personal data.</p>
     <h2>Retention &amp; Deletion</h2>
     <p>Rollback snapshots expire automatically per plan retention window (30–90 days on paid plans), and 30-day price history expires automatically after 30 days. All store data is deleted immediately when the app is uninstalled or upon store erasure request.</p>
   </main>
@@ -210,28 +323,58 @@ app.get('/privacy', (_req, res) => {
 
 app.get('/api/auth', (req, res) => {
   const apiKey = process.env.SHOPIFY_API_KEY?.trim() ?? '';
+  const apiSecret = process.env.SHOPIFY_API_SECRET?.trim() ?? '';
   const shop = typeof req.query.shop === 'string' ? req.query.shop.toLowerCase() : '';
-  if (!apiKey) {
-    res.status(503).send('SHOPIFY_API_KEY is not configured.');
+  if (!apiKey || !apiSecret) {
+    res.status(503).send('SHOPIFY_API_KEY and SHOPIFY_API_SECRET must be configured.');
     return;
   }
   if (!isValidShopDomain(shop)) {
     res.status(400).send('Invalid shop domain.');
     return;
   }
-  const state = crypto.randomBytes(16).toString('hex');
+  const state = crypto.randomBytes(24).toString('hex');
+  const sig = signOAuthState(state, apiSecret);
+  const isSecure = req.secure || process.env.NODE_ENV === 'production';
+  const cookieAttrs = [
+    `${OAUTH_STATE_COOKIE}=${encodeURIComponent(`${state}.${sig}`)}`,
+    'HttpOnly',
+    'SameSite=Lax',
+    'Path=/api/auth/callback',
+    'Max-Age=600',
+    ...(isSecure ? ['Secure'] : []),
+  ];
+  res.setHeader('Set-Cookie', cookieAttrs.join('; '));
   const redirectUri = `${resolveHost(req)}/api/auth/callback`;
   const url = `https://${shop}/admin/oauth/authorize?client_id=${encodeURIComponent(apiKey)}&scope=${encodeURIComponent(SCOPES)}&redirect_uri=${encodeURIComponent(redirectUri)}&state=${state}`;
   res.redirect(url);
 });
 
 app.get('/api/auth/callback', async (req, res) => {
+  const isSecure = req.secure || process.env.NODE_ENV === 'production';
+  res.setHeader(
+    'Set-Cookie',
+    [
+      `${OAUTH_STATE_COOKIE}=`,
+      'HttpOnly',
+      'SameSite=Lax',
+      'Path=/api/auth/callback',
+      'Max-Age=0',
+      ...(isSecure ? ['Secure'] : []),
+    ].join('; '),
+  );
   try {
     const apiSecret = process.env.SHOPIFY_API_SECRET?.trim() ?? '';
     const shop = typeof req.query.shop === 'string' ? req.query.shop.toLowerCase() : '';
     const code = typeof req.query.code === 'string' ? req.query.code : '';
+    const state = typeof req.query.state === 'string' ? req.query.state : '';
     if (!apiSecret || !isValidShopDomain(shop) || !code) {
       res.status(400).send('Missing OAuth callback parameters.');
+      return;
+    }
+    const cookies = parseCookies(req.get('cookie'));
+    if (!verifyOAuthState(state, cookies[OAUTH_STATE_COOKIE], apiSecret)) {
+      res.status(403).send('Invalid or expired OAuth state.');
       return;
     }
     if (!verifyQueryHmac(req.query as Record<string, string | string[] | undefined>, apiSecret)) {
@@ -239,7 +382,10 @@ app.get('/api/auth/callback', async (req, res) => {
       return;
     }
     const token = await exchangeAccessToken(shop, code);
-    const plan = await fetchActiveSubscriptionPlan(shop, token.accessToken).catch(() => 'free' as PlanKey);
+    const activeSub = await fetchActiveSubscription(shop, token.accessToken).catch(() => ({
+      plan: 'free' as PlanKey,
+      subscriptionId: null,
+    }));
     await store.upsertShop({
       shop,
       accessToken: token.accessToken,
@@ -247,8 +393,8 @@ app.get('/api/auth/callback', async (req, res) => {
       refreshToken: token.refreshToken,
       tokenExpiresAt: token.tokenExpiresAt,
       refreshTokenExpiresAt: token.refreshTokenExpiresAt,
-      plan,
-      subscriptionId: null,
+      plan: activeSub.plan,
+      subscriptionId: activeSub.subscriptionId,
       updatedAt: new Date().toISOString(),
     });
     res.redirect(`/?shop=${encodeURIComponent(shop)}`);
@@ -257,7 +403,28 @@ app.get('/api/auth/callback', async (req, res) => {
   }
 });
 
-// ── Shopify Webhooks (HMAC raw body + bounded sync before 200 for cpu_idle=true) ─
+// ── Shopify Webhooks (HMAC raw body + truthful status so Shopify retries failures) ─
+
+function extractWebhookVariantPrices(
+  payload: Record<string, unknown>,
+): Array<{ variantId: string; price: number }> {
+  const rawVariants = Array.isArray(payload.variants) ? payload.variants : [];
+  const entries: Array<{ variantId: string; price: number }> = [];
+  for (const item of rawVariants) {
+    if (!item || typeof item !== 'object') continue;
+    const v = item as { id?: string | number; admin_graphql_api_id?: string; price?: string | number };
+    const price = Number(v.price);
+    if (!Number.isFinite(price) || price <= 0) continue;
+    const variantId =
+      typeof v.admin_graphql_api_id === 'string' && v.admin_graphql_api_id.startsWith('gid://')
+        ? v.admin_graphql_api_id
+        : v.id !== undefined && v.id !== null
+          ? `gid://shopify/ProductVariant/${String(v.id)}`
+          : '';
+    if (variantId) entries.push({ variantId, price });
+  }
+  return entries;
+}
 
 function registerWebhook(
   routePath: string,
@@ -282,11 +449,12 @@ function registerWebhook(
     }
 
     try {
-      await withTimeout(handler(shop, payload), WEBHOOK_WORK_TIMEOUT_MS);
+      await handler(shop, payload);
+      res.status(200).json({ ok: true });
     } catch (err) {
       console.error(`[webhook ${routePath}] error for ${shop}:`, err);
+      res.status(500).json({ error: 'Webhook processing failed' });
     }
-    res.status(200).json({ ok: true });
   });
 }
 
@@ -306,18 +474,24 @@ registerWebhook('/api/webhooks/customers-redact', async () => {
   // No customer PII is stored by Inkbevel Margin.
 });
 
-registerWebhook('/api/webhooks/products-create', async (shop) => {
+registerWebhook('/api/webhooks/products-create', async (shop, payload) => {
   if (!shop) return;
   const session = await store.getShop(shop);
   if (!session || normalizePlan(session.plan) === 'free') return;
-  await evaluateCatalogForShop(store, shop, {}, undefined, session.plan);
+  const entries = extractWebhookVariantPrices(payload);
+  if (entries.length > 0) {
+    await store.recordVariantPrices(shop, entries, session.plan);
+  }
 });
 
-registerWebhook('/api/webhooks/products-update', async (shop) => {
+registerWebhook('/api/webhooks/products-update', async (shop, payload) => {
   if (!shop) return;
   const session = await store.getShop(shop);
   if (!session || normalizePlan(session.plan) === 'free') return;
-  await evaluateCatalogForShop(store, shop, {}, undefined, session.plan);
+  const entries = extractWebhookVariantPrices(payload);
+  if (entries.length > 0) {
+    await store.recordVariantPrices(shop, entries, session.plan);
+  }
 });
 
 registerWebhook('/api/webhooks/app-subscriptions-update', async (shop) => {
@@ -325,8 +499,13 @@ registerWebhook('/api/webhooks/app-subscriptions-update', async (shop) => {
   const session = await store.getShop(shop);
   if (!session) return;
   const token = await getValidAccessToken(store, shop);
-  const plan = await fetchActiveSubscriptionPlan(shop, token);
-  await store.upsertShop({ ...session, plan, updatedAt: new Date().toISOString() });
+  const activeSub = await fetchActiveSubscription(shop, token);
+  await store.upsertShop({
+    ...session,
+    plan: activeSub.plan,
+    subscriptionId: activeSub.subscriptionId,
+    updatedAt: new Date().toISOString(),
+  });
 });
 
 // ── Authenticated Merchant APIs ───────────────────────────────────────────────
@@ -398,7 +577,11 @@ app.post('/api/rules', async (req, res) => {
     const body = req.body as Partial<CostRule>;
     const existing = await store.listRules(auth.shop);
     const limits = PLAN_LIMITS[auth.plan];
-    const isUpdate = Boolean(body.id && existing.some((r) => r.id === body.id));
+    const requestedId = typeof body.id === 'string' && body.id.trim() ? body.id.trim() : null;
+    const isUpdate = Boolean(requestedId && existing.some((r) => r.id === requestedId));
+    if (requestedId && !isUpdate) {
+      throw new PlanLimitError('Forbidden rule access.', 'FORBIDDEN', 403);
+    }
     if (!isUpdate && existing.length >= limits.maxRules) {
       throw new PlanLimitError(
         `Your ${limits.name} plan allows up to ${limits.maxRules} landed-cost rules.`,
@@ -413,7 +596,7 @@ app.post('/api/rules', async (req, res) => {
     }
 
     const rule: CostRule = {
-      id: body.id || `rule_${crypto.randomUUID().slice(0, 8)}`,
+      id: requestedId ?? `rule_${crypto.randomUUID()}`,
       shop: auth.shop,
       name: String(body.name || 'Untitled Landed Cost Rule').slice(0, 120),
       scopeType: body.scopeType ?? 'all',
@@ -538,7 +721,7 @@ app.post('/api/billing/subscribe', async (req, res) => {
         demo: true,
         plan: tier,
         confirmationUrl: null,
-        message: `Switched demo sandbox to ${PLAN_LIMITS[tier].name}.`,
+        message: `Switched interactive demo to ${PLAN_LIMITS[tier].name}.`,
       });
       return;
     }
@@ -552,10 +735,41 @@ app.post('/api/billing/subscribe', async (req, res) => {
   }
 });
 
+app.post('/api/billing/sync', async (req, res) => {
+  try {
+    const auth = await authenticateRequest(req, res);
+    if (!auth) return;
+    if (auth.mode === 'demo') {
+      res.json({ plan: auth.plan, subscriptionId: null, limits: PLAN_LIMITS[auth.plan] });
+      return;
+    }
+    const session = await store.getShop(auth.shop);
+    if (!session) {
+      res.status(404).json({ error: 'Shop session not found.' });
+      return;
+    }
+    const token = await getValidAccessToken(store, auth.shop, auth.sessionToken);
+    const activeSub = await fetchActiveSubscription(auth.shop, token);
+    await store.upsertShop({
+      ...session,
+      plan: activeSub.plan,
+      subscriptionId: activeSub.subscriptionId,
+      updatedAt: new Date().toISOString(),
+    });
+    res.json({
+      plan: activeSub.plan,
+      subscriptionId: activeSub.subscriptionId,
+      limits: PLAN_LIMITS[activeSub.plan],
+    });
+  } catch (err) {
+    res.status(errorStatus(err)).json({ error: err instanceof Error ? err.message : 'Billing sync failed' });
+  }
+});
+
 // ── External Cloud Scheduler Tick (isolated per-store) ────────────────────────
 
 app.post('/api/cron/tick', async (req, res) => {
-  if (!isAuthorizedCron(req.get('X-Cron-Secret'))) {
+  if (!(await isAuthorizedCronRequest(req))) {
     res.status(401).json({ error: 'Unauthorized cron caller' });
     return;
   }

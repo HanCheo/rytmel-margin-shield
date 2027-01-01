@@ -1,9 +1,11 @@
 import { FileSpreadsheet, Play, Upload } from 'lucide-react';
 import { useState, type ChangeEvent } from 'react';
 import { SAMPLE_SUPPLIER_CSV } from '../lib/demoData';
+import { formatCurrencyAmount, t, type Lang } from '../lib/i18n';
 import type { RepriceProposalItem, SupplierDiffResponse } from '../types';
 
 interface SupplierCsvPanelProps {
+  lang: Lang;
   busy: boolean;
   onPreviewCsv: (csvText: string) => Promise<SupplierDiffResponse>;
   onApplyProposals: (params: {
@@ -15,6 +17,7 @@ interface SupplierCsvPanelProps {
 }
 
 export function SupplierCsvPanel({
+  lang,
   busy,
   onPreviewCsv,
   onApplyProposals,
@@ -46,23 +49,30 @@ export function SupplierCsvPanel({
   async function handleApplyDiff() {
     const proposals: RepriceProposalItem[] = actionable
       .filter((i) => i.recommendedPrice !== null || updateUnitCost)
-      .map((i) => ({
-        productId: i.productId!,
-        variantId: i.variantId!,
-        inventoryItemId: i.inventoryItemId!,
-        sku: i.sku,
-        productTitle: i.productTitle,
-        variantTitle: 'Default Title',
-        priorPrice: i.currentPrice!,
-        nextPrice: i.recommendedPrice ?? i.currentPrice!,
-        priorCompareAtPrice: i.compareAtPrice,
-        nextCompareAtPrice: i.compareAtPrice,
-        priorUnitCost: i.priorUnitCost ?? i.nextUnitCost,
-        nextUnitCost: i.nextUnitCost,
-        priorMarginPct: i.priorMarginPct ?? 0,
-        nextMarginPct: i.nextMarginPct ?? 0,
-        landedCost: i.nextLandedCost ?? i.nextUnitCost,
-      }));
+      .map((i) => {
+        const nextPrice = i.recommendedPrice ?? i.currentPrice!;
+        const nextCompareAtPrice =
+          i.compareAtPrice !== null && i.compareAtPrice <= nextPrice + 0.005
+            ? null
+            : i.compareAtPrice;
+        return {
+          productId: i.productId!,
+          variantId: i.variantId!,
+          inventoryItemId: i.inventoryItemId!,
+          sku: i.sku,
+          productTitle: i.productTitle,
+          variantTitle: 'Default Title',
+          priorPrice: i.currentPrice!,
+          nextPrice,
+          priorCompareAtPrice: i.compareAtPrice,
+          nextCompareAtPrice,
+          priorUnitCost: i.priorUnitCost ?? i.nextUnitCost,
+          nextUnitCost: i.nextUnitCost,
+          priorMarginPct: i.priorMarginPct ?? 0,
+          nextMarginPct: i.nextMarginPct ?? 0,
+          landedCost: i.nextLandedCost ?? i.nextUnitCost,
+        };
+      });
 
     if (proposals.length === 0) return;
     await onApplyProposals({
@@ -79,10 +89,8 @@ export function SupplierCsvPanel({
     <section className="panel">
       <div className="panel-head">
         <div>
-          <h2>Supplier Cost CSV Diff &amp; Dry-Run</h2>
-          <p className="panel-sub">
-            Compare incoming vendor cost sheets against your live Shopify SKUs and landed-cost rules before changing prices.
-          </p>
+          <h2>{t(lang, 'supplier_title')}</h2>
+          <p className="panel-sub">{t(lang, 'supplier_sub')}</p>
         </div>
         <div className="toolbar-actions">
           <button
@@ -91,11 +99,11 @@ export function SupplierCsvPanel({
             onClick={() => setCsvText(SAMPLE_SUPPLIER_CSV)}
           >
             <FileSpreadsheet size={14} />
-            Load Sample Cost Hike CSV
+            {t(lang, 'btn_load_sample_csv')}
           </button>
           <label className="btn btn-secondary btn-sm" style={{ position: 'relative' }}>
             <Upload size={14} />
-            <span>Upload CSV</span>
+            <span>{t(lang, 'btn_upload_csv')}</span>
             <input
               type="file"
               accept=".csv,text/csv"
@@ -108,7 +116,7 @@ export function SupplierCsvPanel({
 
       <div className="panel-body">
         <div className="field">
-          <label htmlFor="supplier-csv-input">Supplier CSV (SKU + New Cost columns)</label>
+          <label htmlFor="supplier-csv-input">{t(lang, 'lbl_supplier_csv')}</label>
           <textarea
             id="supplier-csv-input"
             value={csvText}
@@ -123,7 +131,7 @@ export function SupplierCsvPanel({
               checked={updateUnitCost}
               onChange={(e) => setUpdateUnitCost(e.target.checked)}
             />
-            <span>Also update Shopify product cost per item</span>
+            <span>{t(lang, 'lbl_update_unit_cost')}</span>
           </label>
           <div className="toolbar-actions">
             <button
@@ -133,7 +141,7 @@ export function SupplierCsvPanel({
               onClick={handleRunDiff}
             >
               <Play size={14} />
-              Preview Supplier Diff
+              {t(lang, 'btn_preview_diff')}
             </button>
             {diff && actionable.length > 0 && (
               <button
@@ -142,7 +150,7 @@ export function SupplierCsvPanel({
                 disabled={busy}
                 onClick={handleApplyDiff}
               >
-                Snapshot &amp; Apply {actionable.length} Matched SKUs
+                {t(lang, 'btn_apply_matched', { count: actionable.length })}
               </button>
             )}
           </div>
@@ -152,24 +160,30 @@ export function SupplierCsvPanel({
       {diff && (
         <>
           <div className="fx-strip">
-            <span className="chip chip-good">Matched: {diff.matchedCount}</span>
-            <span className="chip">Unmatched: {diff.unmatchedCount}</span>
+            <span className="chip chip-good">
+              {t(lang, 'chip_matched', { count: diff.matchedCount })}
+            </span>
+            <span className="chip">
+              {t(lang, 'chip_unmatched', { count: diff.unmatchedCount })}
+            </span>
             {diff.errors.length > 0 && (
-              <span className="status-pill status-loss">Parse warnings: {diff.errors.length}</span>
+              <span className="status-pill status-loss">
+                {t(lang, 'chip_parse_warnings', { count: diff.errors.length })}
+              </span>
             )}
           </div>
           <div className="table-scroll">
             <table className="data-table">
               <thead>
                 <tr>
-                  <th>SKU</th>
-                  <th>Product</th>
-                  <th className="num">Prior Cost</th>
-                  <th className="num">New Cost</th>
-                  <th className="num">New Landed</th>
-                  <th className="num">Margin Shift</th>
-                  <th className="num">Safe Price</th>
-                  <th>Status</th>
+                  <th>{t(lang, 'th_sku')}</th>
+                  <th>{t(lang, 'th_product')}</th>
+                  <th className="num">{t(lang, 'th_prior_cost')}</th>
+                  <th className="num">{t(lang, 'th_new_cost')}</th>
+                  <th className="num">{t(lang, 'th_new_landed')}</th>
+                  <th className="num">{t(lang, 'th_margin_shift')}</th>
+                  <th className="num">{t(lang, 'th_safe')}</th>
+                  <th>{t(lang, 'th_status')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -178,9 +192,14 @@ export function SupplierCsvPanel({
                     <td className="mono">{item.sku}</td>
                     <td>{item.productTitle}</td>
                     <td className="num mono">
-                      {item.priorUnitCost !== null ? `$${item.priorUnitCost.toFixed(2)}` : '—'}
+                      {item.priorUnitCost !== null
+                        ? `${formatCurrencyAmount(item.priorUnitCost, item.supplierCurrency)} ${item.supplierCurrency}`
+                        : '—'}
                     </td>
-                    <td className="num mono">${item.nextUnitCost.toFixed(2)}</td>
+                    <td className="num mono">
+                      {formatCurrencyAmount(item.nextUnitCost, item.supplierCurrency)}{' '}
+                      {item.supplierCurrency}
+                    </td>
                     <td className="num mono">
                       {item.nextLandedCost !== null ? `$${item.nextLandedCost.toFixed(2)}` : '—'}
                     </td>
@@ -190,17 +209,19 @@ export function SupplierCsvPanel({
                         : '—'}
                     </td>
                     <td className="num mono">
-                      {item.recommendedPrice !== null ? `$${item.recommendedPrice.toFixed(2)}` : 'Keep'}
+                      {item.recommendedPrice !== null
+                        ? `$${item.recommendedPrice.toFixed(2)}`
+                        : t(lang, 'keep_label')}
                     </td>
                     <td>
                       <span className={`status-pill status-${item.status}`}>
                         {item.status === 'below_floor'
-                          ? 'Below Floor'
+                          ? t(lang, 'status_below_floor')
                           : item.status === 'loss'
-                            ? 'Loss'
+                            ? t(lang, 'status_loss')
                             : item.status === 'healthy'
-                              ? 'Healthy'
-                              : 'Unmatched'}
+                              ? t(lang, 'status_healthy')
+                              : t(lang, 'status_unmatched')}
                       </span>
                     </td>
                   </tr>

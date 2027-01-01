@@ -37,10 +37,22 @@ variable "shopify_api_secret" {
   description = "Shopify Partner App Client Secret"
 }
 
-variable "cron_secret" {
+variable "token_encryption_key" {
   type        = string
   sensitive   = true
-  description = "Optional legacy shared secret fallback for X-Cron-Secret (Cloud Scheduler authenticates via OIDC)"
+  description = "Dedicated AES-256-GCM encryption key for stored Shopify OAuth tokens"
+}
+
+variable "app_host" {
+  type        = string
+  default     = ""
+  description = "Public HTTPS base URL of the Cloud Run service or custom domain (used for HOST and OIDC audience verification)"
+}
+
+variable "cloud_run_deletion_protection" {
+  type        = bool
+  default     = true
+  description = "Protect Cloud Run service from accidental deletion"
 }
 
 variable "firestore_delete_protection" {
@@ -57,7 +69,7 @@ variable "max_instances" {
 
 variable "shopify_scopes" {
   type        = string
-  default     = "read_products,write_products,read_inventory,write_inventory,read_markets"
+  default     = "read_products,write_products,read_inventory,write_inventory"
   description = "Comma-separated Shopify OAuth scopes"
 }
 

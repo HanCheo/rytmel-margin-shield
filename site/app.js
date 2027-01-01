@@ -79,12 +79,13 @@
       ctrl_fx: 'FX Shift (%)',
       ctrl_fx_buf: 'FX Volatility Buffer (%)',
       ctrl_floor: 'Target Margin Floor (%)',
-      advanced_title: 'Advanced: Freight, payment fees, rounding & volume',
+      advanced_title: 'Advanced: Currency, freight, payment fees, rounding & volume',
+      ctrl_currency: 'Store Currency',
       ctrl_freight: 'Inbound Freight',
-      opt_fixed: '$/unit',
+      opt_fixed: 'Fixed/unit',
       opt_pct: '% cost',
       ctrl_fee_pct: 'Payment Fee (%)',
-      ctrl_fee_fixed: 'Payment Fixed ($)',
+      ctrl_fee_fixed: 'Payment Fixed Fee',
       ctrl_rounding: 'Psych Rounding',
       opt_exact: 'Exact',
       ctrl_units: 'Est. Monthly Units / SKU',
@@ -221,12 +222,13 @@
       ctrl_fx: '환율 변동 (%)',
       ctrl_fx_buf: '환율 변동성 버퍼 (%)',
       ctrl_floor: '목표 마진 하한 (%)',
-      advanced_title: '고급 설정: 운임, 결제 수수료, 끝수 처리 및 월 판매량',
+      advanced_title: '고급 설정: 통화, 운임, 결제 수수료, 끝수 처리 및 월 판매량',
+      ctrl_currency: '스토어 통화',
       ctrl_freight: '입고 운임',
-      opt_fixed: '$/개',
+      opt_fixed: '고정/개',
       opt_pct: '원가 %',
       ctrl_fee_pct: '결제 수수료 (%)',
-      ctrl_fee_fixed: '고정 수수료 ($)',
+      ctrl_fee_fixed: '고정 결제 수수료',
       ctrl_rounding: '심리적 끝수',
       opt_exact: '정확값',
       ctrl_units: 'SKU당 예상 월 판매량',
@@ -357,7 +359,18 @@
     return 'en';
   }
 
+  const ZERO_DECIMAL_CURRENCIES = {
+    BIF: true, CLP: true, DJF: true, GNF: true, ISK: true, JPY: true, KMF: true,
+    KRW: true, MGA: true, PYG: true, RWF: true, UGX: true, VND: true, VUV: true,
+    XAF: true, XOF: true, XPF: true
+  };
+
+  const CURRENCY_SYMBOLS = {
+    USD: '$', EUR: '€', GBP: '£', KRW: '₩', JPY: '¥', CAD: 'CA$', AUD: 'A$'
+  };
+
   let activeLang = detectInitialLang();
+  let activeCurrency = 'USD';
 
   let dataset = SAMPLE_SKUS.slice();
   let uploadedCsv = null;
@@ -370,6 +383,16 @@
   let lastCsvError = null;
 
   const $ = (id) => document.getElementById(id);
+
+  function currencyDecimals(code) {
+    const key = String(code || activeCurrency || 'USD').trim().toUpperCase();
+    return ZERO_DECIMAL_CURRENCIES[key] ? 0 : 2;
+  }
+
+  function currencySymbol(code) {
+    const key = String(code || activeCurrency || 'USD').trim().toUpperCase();
+    return CURRENCY_SYMBOLS[key] || (key + ' ');
+  }
 
   function t(key, vars) {
     const dict = I18N[activeLang] || I18N.en;
@@ -387,18 +410,48 @@
     return Math.round((v + Number.EPSILON) * 100) / 100;
   }
 
+  function roundCurrency(v, decimals) {
+    if (!Number.isFinite(v)) return 0;
+    const dec = decimals !== undefined ? decimals : currencyDecimals(activeCurrency);
+    return dec === 0 ? Math.round(v) : roundMoney(v);
+  }
+
   function formatMoney(v) {
     if (v === null || v === undefined || !Number.isFinite(v)) return '—';
-    return '$' + v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const dec = currencyDecimals(activeCurrency);
+    const sign = v < 0 ? '-' : '';
+    const absStr = Math.abs(v).toLocaleString('en-US', {
+      minimumFractionDigits: dec,
+      maximumFractionDigits: dec
+    });
+    return sign + currencySymbol(activeCurrency) + absStr;
   }
 
   function formatWholeMoney(v) {
-    if (!Number.isFinite(v)) return '$0';
-    return '$' + Math.round(v).toLocaleString('en-US');
+    if (!Number.isFinite(v)) return currencySymbol(activeCurrency) + '0';
+    const sign = v < 0 ? '-' : '';
+    return sign + currencySymbol(activeCurrency) + Math.round(Math.abs(v)).toLocaleString('en-US');
   }
 
-  function applyRounding(price, mode) {
+  function formatPct(v, digits) {
+    if (!Number.isFinite(v)) return '—';
+    const d = digits !== undefined ? digits : 1;
+    const threshold = Math.pow(10, -d) / 2;
+    const clean = Math.abs(v) < threshold ? 0 : v;
+    return clean.toFixed(d) + '%';
+  }
+
+  function applyRounding(price, mode, decimals) {
     if (!Number.isFinite(price) || price <= 0) return 0;
+    const dec = decimals !== undefined ? decimals : currencyDecimals(activeCurrency);
+    if (dec === 0) {
+      if (mode === 'none') return Math.round(price);
+      if (mode === '.00') return Math.ceil(price / 100) * 100;
+      if (mode === '.95') return Math.ceil(price / 50) * 50;
+      const ceilHundred = Math.ceil((price + 10) / 100) * 100;
+      const candidate = ceilHundred - 10;
+      return candidate >= price ? candidate : candidate + 100;
+    }
     if (mode === 'none') return roundMoney(price);
     const whole = Math.floor(price);
     if (mode === '.00') return Math.ceil(price);
@@ -407,7 +460,7 @@
     return candidate >= price ? candidate : roundMoney(whole + 1 + suffix);
   }
 
-  function computeBreakEvenPrice(landedCost, feePct, feeFixed) {
+  function computeBreakEvenPrice(landedCost, feePct, feeFixed, decimals) {
     const denom = 1 - feePct / 100;
     if (!Number.isFinite(landedCost) || landedCost < 0 || !Number.isFinite(denom) || denom <= 0.01) {
       return null;
@@ -415,26 +468,30 @@
     const fixed = Math.max(0, feeFixed);
     if (landedCost === 0 && fixed === 0) return 0;
     const raw = (landedCost + fixed) / denom;
-    return Number.isFinite(raw) && raw > 0 ? roundMoney(raw) : null;
+    return Number.isFinite(raw) && raw > 0 ? roundCurrency(raw, decimals) : null;
   }
 
-  function solveSafePrice(landedCost, floorPct, feePct, feeFixed, rounding) {
+  function solveSafePrice(landedCost, floorPct, feePct, feeFixed, rounding, decimals) {
     const denom = 1 - feePct / 100 - floorPct / 100;
     if (!Number.isFinite(landedCost) || landedCost < 0 || !Number.isFinite(denom) || denom <= 0.01) {
       return null;
     }
-    const raw = (landedCost + Math.max(0, feeFixed)) / denom;
+    const fixed = Math.max(0, feeFixed);
+    if (landedCost === 0 && fixed === 0) return 0;
+    const raw = (landedCost + fixed) / denom;
     if (!Number.isFinite(raw) || raw <= 0) return null;
-    let rounded = applyRounding(raw, rounding);
+    const dec = decimals !== undefined ? decimals : currencyDecimals(activeCurrency);
+    let rounded = applyRounding(raw, rounding, dec);
     if (!Number.isFinite(rounded) || rounded <= 0) return null;
-    const resultingMargin = ((rounded * (1 - feePct / 100) - Math.max(0, feeFixed) - landedCost) / rounded) * 100;
+    const resultingMargin = ((rounded * (1 - feePct / 100) - fixed - landedCost) / rounded) * 100;
     if (resultingMargin + 0.005 < floorPct && rounding !== 'none') {
-      rounded = roundMoney(rounded + 1);
+      rounded = dec === 0 ? rounded + 100 : roundMoney(rounded + 1);
     }
     return rounded;
   }
 
-  function computeOmnibus(price, compareAt, lowest30d, effectivePrice) {
+  function computeOmnibus(price, compareAt, lowest30d, effectivePrice, decimals) {
+    const dec = decimals !== undefined ? decimals : currencyDecimals(activeCurrency);
     const hasCompareAt = compareAt !== null && compareAt !== undefined && Number.isFinite(compareAt) && compareAt > 0;
     const hasLowest = lowest30d !== null && lowest30d !== undefined && Number.isFinite(lowest30d) && lowest30d > 0;
     const isDiscounted = hasCompareAt && compareAt > price + 0.005;
@@ -442,19 +499,19 @@
       return {
         omnibusViolation: false,
         omnibusExcessDelta: 0,
-        omnibusSafeCompareAt: hasCompareAt ? roundMoney(compareAt) : null
+        omnibusSafeCompareAt: hasCompareAt ? roundCurrency(compareAt, dec) : null
       };
     }
-    const excess = roundMoney(compareAt - lowest30d);
+    const excess = roundCurrency(compareAt - lowest30d, dec);
     if (excess <= 0.005) {
       return {
         omnibusViolation: false,
         omnibusExcessDelta: 0,
-        omnibusSafeCompareAt: roundMoney(compareAt)
+        omnibusSafeCompareAt: roundCurrency(compareAt, dec)
       };
     }
     const targetPrice = effectivePrice !== null && Number.isFinite(effectivePrice) ? effectivePrice : price;
-    const safeCompareAt = lowest30d > targetPrice + 0.005 ? roundMoney(lowest30d) : null;
+    const safeCompareAt = lowest30d > targetPrice + 0.005 ? roundCurrency(lowest30d, dec) : null;
     return {
       omnibusViolation: true,
       omnibusExcessDelta: excess,
@@ -500,13 +557,14 @@
     const freightStr =
       c.freightMode === 'pct'
         ? c.freightVal.toFixed(1) + '%'
-        : '$' + c.freightVal.toFixed(2);
+        : formatMoney(c.freightVal);
     const roundStr = c.rounding === 'none' ? t('opt_exact') : c.rounding;
     const summaryEl = $('advanced-summary-text');
     if (summaryEl) {
       summaryEl.textContent =
-        t('adv_freight') + ' ' + freightStr +
-        ' · ' + t('adv_fee') + ' ' + c.feePct.toFixed(1) + '%+$' + c.feeFixed.toFixed(2) +
+        activeCurrency +
+        ' · ' + t('adv_freight') + ' ' + freightStr +
+        ' · ' + t('adv_fee') + ' ' + c.feePct.toFixed(1) + '%+' + formatMoney(c.feeFixed) +
         ' · ' + roundStr +
         ' · ' + t('adv_units', { n: Math.round(c.units) });
     }
@@ -635,26 +693,28 @@
       mathWarn.hidden = true;
     }
 
+    const dec = currencyDecimals(activeCurrency);
     const rows = dataset.map((item) => {
       const shockedBase = Math.max(0, item.cost * (1 + c.costPct / 100));
       const fxAdjusted = shockedBase * Math.max(0, 1 + c.fxPct / 100) * (1 + c.fxBufPct / 100);
       const totalDutyPct = Math.max(0, (item.baseDuty || 0) + c.dutyPct);
       const freightFixed = c.freightMode === 'fixed' ? c.freightVal : 0;
       const freightPct = c.freightMode === 'pct' ? c.freightVal : 0;
-      const landedCost = roundMoney(
-        Math.max(0, fxAdjusted * (1 + totalDutyPct / 100) + freightFixed + fxAdjusted * (freightPct / 100))
+      const landedCost = roundCurrency(
+        Math.max(0, fxAdjusted * (1 + totalDutyPct / 100) + freightFixed + fxAdjusted * (freightPct / 100)),
+        dec
       );
       const netRevenue = item.price * (1 - c.feePct / 100) - c.feeFixed;
       const marginPct = item.price > 0 ? roundMoney(((netRevenue - landedCost) / item.price) * 100) : -100;
       const status = marginPct < 0 ? 'loss' : marginPct < c.floorPct ? 'below_floor' : 'healthy';
-      const breakEvenPrice = computeBreakEvenPrice(landedCost, c.feePct, c.feeFixed);
-      const solved = solveSafePrice(landedCost, c.floorPct, c.feePct, c.feeFixed, c.rounding);
+      const breakEvenPrice = computeBreakEvenPrice(landedCost, c.feePct, c.feeFixed, dec);
+      const solved = solveSafePrice(landedCost, c.floorPct, c.feePct, c.feeFixed, c.rounding, dec);
       const mathImpossible = solved === null;
       const safePrice = solved !== null && status !== 'healthy' && solved > item.price ? solved : null;
-      const delta = safePrice !== null ? roundMoney(safePrice - item.price) : null;
+      const delta = safePrice !== null ? roundCurrency(safePrice - item.price, dec) : null;
       const effectivePrice = safePrice !== null ? safePrice : item.price;
 
-      const omnibus = computeOmnibus(item.price, item.compareAt, item.lowest30d, effectivePrice);
+      const omnibus = computeOmnibus(item.price, item.compareAt, item.lowest30d, effectivePrice, dec);
       const rawCompareAt =
         clampOmnibusActive && omnibus.omnibusViolation ? omnibus.omnibusSafeCompareAt : item.compareAt;
       const exportedCompareAt =
@@ -670,12 +730,12 @@
       const monthlyBleed =
         status === 'healthy'
           ? 0
-          : roundMoney(Math.max(operatingLossBleed, (targetUnitProfit - currentUnitProfit) * c.units));
-      const protectedProfit = safePrice !== null ? roundMoney(Math.max(0, (targetUnitProfit - currentUnitProfit) * c.units)) : 0;
+          : roundCurrency(Math.max(operatingLossBleed, (targetUnitProfit - currentUnitProfit) * c.units), dec);
+      const protectedProfit = safePrice !== null ? roundCurrency(Math.max(0, (targetUnitProfit - currentUnitProfit) * c.units), dec) : 0;
 
       return {
         ...item,
-        shockedBase: roundMoney(shockedBase),
+        shockedBase: roundCurrency(shockedBase, dec),
         landedCost,
         breakEvenPrice,
         marginPct,
@@ -829,7 +889,7 @@
           '</div></td>' +
           '<td class="num mono">' + formatMoney(r.price) + priceSub + '</td>' +
           '<td class="num mono">' + formatMoney(r.landedCost) + landedSub + '</td>' +
-          '<td class="num mono ' + marginClass + '">' + r.marginPct.toFixed(1) + '%</td>' +
+          '<td class="num mono ' + marginClass + '">' + formatPct(r.marginPct) + '</td>' +
           '<td class="num mono">' +
             (r.safePrice !== null
               ? formatMoney(r.safePrice)
@@ -857,7 +917,7 @@
       // Ignore storage errors in restricted contexts
     }
 
-    document.querySelectorAll('a[href*="./demo"]').forEach((link) => {
+    document.querySelectorAll('a[href*="./demo"], a[href*="./privacy"]').forEach((link) => {
       const href = link.getAttribute('href');
       if (!href) return;
       try {
@@ -934,8 +994,22 @@
 
   function parseNumber(val) {
     if (val === null || val === undefined || val === '') return null;
-    const n = Number(String(val).replace(/[$,%\s€£¥₩]/g, '').replace(/,/g, ''));
+    const n = Number(String(val).replace(/(?:CA\$|A\$|USD|EUR|GBP|KRW|JPY|CAD|AUD|[$,%\s€£¥₩])/gi, '').replace(/,/g, ''));
     return Number.isFinite(n) ? n : null;
+  }
+
+  function detectCurrencyFromCell(raw) {
+    if (raw === null || raw === undefined) return null;
+    const s = String(raw).trim();
+    if (!s) return null;
+    if (s.includes('₩') || /\bKRW\b/i.test(s)) return 'KRW';
+    if (s.includes('¥') || /\bJPY\b/i.test(s)) return 'JPY';
+    if (s.includes('€') || /\bEUR\b/i.test(s)) return 'EUR';
+    if (s.includes('£') || /\bGBP\b/i.test(s)) return 'GBP';
+    if (/CA\$/i.test(s) || /\bCAD\b/i.test(s)) return 'CAD';
+    if (/A\$/i.test(s) || /\bAUD\b/i.test(s)) return 'AUD';
+    if (s.includes('$') || /\bUSD\b/i.test(s)) return 'USD';
+    return null;
   }
 
   function handleCsvText(text, filename) {
@@ -985,6 +1059,7 @@
 
     const parsed = [];
     let skippedCount = 0;
+    let detectedCurrency = null;
     let lastTitle = '';
     let lastHandle = '';
     let lastVendor = '';
@@ -1000,6 +1075,11 @@
       if (handle) lastHandle = handle;
       if (vendor) lastVendor = vendor;
       if (type) lastType = type;
+
+      if (!detectedCurrency) {
+        detectedCurrency =
+          detectCurrencyFromCell(cols[priceIdx]) || detectCurrencyFromCell(cols[costIdx]);
+      }
 
       const price = parseNumber(cols[priceIdx]);
       const cost = parseNumber(cols[costIdx]);
@@ -1022,7 +1102,7 @@
         cost,
         vendor: vendor || '',
         type: type || '',
-        currency: 'USD',
+        currency: detectedCurrency || activeCurrency,
         baseDuty: 0
       });
     }
@@ -1031,6 +1111,12 @@
       lastCsvError = { key: 'csv_err_rows', vars: { file: filename } };
       updateDatasetMetaUi();
       return;
+    }
+
+    if (detectedCurrency) {
+      activeCurrency = detectedCurrency;
+      const curSel = $('ctrl-currency');
+      if (curSel) curSel.value = detectedCurrency;
     }
 
     dataset = parsed;
@@ -1053,7 +1139,7 @@
 
   function csvEscape(v) {
     let s = v === null || v === undefined ? '' : String(v);
-    if (/^[=+\-@\t\r]/.test(s) && !/^-?\d+(\.\d+)?$/.test(s)) {
+    if (/^\s*[=+\-@\t\r]/.test(s) && !/^-?\d+(\.\d+)?$/.test(s.trim())) {
       s = "'" + s;
     }
     return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
@@ -1074,6 +1160,14 @@
   }
 
   // Event bindings
+  const currencySel = $('ctrl-currency');
+  if (currencySel) {
+    currencySel.addEventListener('change', (e) => {
+      activeCurrency = String(e.target.value || 'USD').toUpperCase();
+      computeAudit();
+    });
+  }
+
   $('shock-form').addEventListener('input', computeAudit);
   $('shock-form').addEventListener('change', computeAudit);
   $('ctrl-sort').addEventListener('change', computeAudit);
@@ -1140,6 +1234,9 @@
     uploadedCsv = null;
     lastCsvError = null;
     clampOmnibusActive = false;
+    activeCurrency = 'USD';
+    const curSel = $('ctrl-currency');
+    if (curSel) curSel.value = 'USD';
     activeVendor = '';
     searchQuery = '';
     $('ctrl-search').value = '';
@@ -1187,25 +1284,32 @@
 
   $('btn-export-shopify').addEventListener('click', () => {
     const updateCost = Boolean($('ctrl-export-cost').checked);
+    const dec = currencyDecimals(activeCurrency);
     if (uploadedCsv && uploadedCsv.isShopifyFormat) {
-      const validRows = [];
+      const auditByRowIdx = new Map();
       for (const r of lastAudit) {
-        if (typeof r.rawRowIdx !== 'number' || !uploadedCsv.rawRows[r.rawRowIdx]) continue;
-        const target = uploadedCsv.rawRows[r.rawRowIdx].slice();
-        const nextPrice = r.safePrice !== null ? r.safePrice : r.price;
-        target[uploadedCsv.priceIdx] = nextPrice.toFixed(2);
-        if (uploadedCsv.compareIdx >= 0 && r.exportedCompareAt !== r.compareAt) {
-          target[uploadedCsv.compareIdx] =
-            r.exportedCompareAt !== null && r.exportedCompareAt !== undefined
-              ? r.exportedCompareAt.toFixed(2)
-              : '';
-        }
-        if (updateCost && uploadedCsv.costIdx >= 0) {
-          target[uploadedCsv.costIdx] = r.landedCost.toFixed(2);
-        }
-        validRows.push(target);
+        if (typeof r.rawRowIdx === 'number') auditByRowIdx.set(r.rawRowIdx, r);
       }
-      downloadCsv('inkbevel-margin-price-update.csv', uploadedCsv.headers, validRows);
+      const preservedRows = [];
+      for (let idx = 0; idx < uploadedCsv.rawRows.length; idx++) {
+        const target = uploadedCsv.rawRows[idx].slice();
+        const r = auditByRowIdx.get(idx);
+        if (r) {
+          const nextPrice = r.safePrice !== null ? r.safePrice : r.price;
+          target[uploadedCsv.priceIdx] = nextPrice.toFixed(dec);
+          if (uploadedCsv.compareIdx >= 0 && r.exportedCompareAt !== r.compareAt) {
+            target[uploadedCsv.compareIdx] =
+              r.exportedCompareAt !== null && r.exportedCompareAt !== undefined
+                ? r.exportedCompareAt.toFixed(dec)
+                : '';
+          }
+          if (updateCost && uploadedCsv.costIdx >= 0) {
+            target[uploadedCsv.costIdx] = r.landedCost.toFixed(dec);
+          }
+        }
+        preservedRows.push(target);
+      }
+      downloadCsv('inkbevel-margin-price-update.csv', uploadedCsv.headers, preservedRows);
       return;
     }
 
@@ -1225,18 +1329,20 @@
       'Title',
       'Default Title',
       r.sku,
-      (r.safePrice !== null ? r.safePrice : r.price).toFixed(2),
-      r.exportedCompareAt !== null && r.exportedCompareAt !== undefined ? r.exportedCompareAt.toFixed(2) : '',
-      (updateCost ? r.landedCost : r.cost).toFixed(2)
+      (r.safePrice !== null ? r.safePrice : r.price).toFixed(dec),
+      r.exportedCompareAt !== null && r.exportedCompareAt !== undefined ? r.exportedCompareAt.toFixed(dec) : '',
+      (updateCost ? r.landedCost : r.cost).toFixed(dec)
     ]);
     downloadCsv('inkbevel-margin-price-update.csv', headers, rows);
   });
 
   $('btn-export-report').addEventListener('click', () => {
+    const dec = currencyDecimals(activeCurrency);
     const headers = [
       'SKU',
       'Product',
       'Vendor',
+      'Currency',
       'Current Price',
       'Compare-At Price',
       '30d Lowest Price',
@@ -1250,27 +1356,31 @@
       'EU Omnibus Violation',
       'Omnibus Excess Delta',
       'Exported Compare-At',
-      'Est Monthly Bleed ($)'
+      'Est Monthly Bleed (' + activeCurrency + ')'
     ];
-    const rows = lastAudit.map((r) => [
-      r.sku,
-      r.title,
-      r.vendor,
-      r.price.toFixed(2),
-      r.compareAt !== null && r.compareAt !== undefined ? r.compareAt.toFixed(2) : '',
-      r.lowest30d !== null && r.lowest30d !== undefined ? r.lowest30d.toFixed(2) : '',
-      r.landedCost.toFixed(2),
-      r.breakEvenPrice !== null ? r.breakEvenPrice.toFixed(2) : 'N/A',
-      r.marginPct.toFixed(2),
-      r.floorPct.toFixed(1),
-      r.safePrice !== null ? r.safePrice.toFixed(2) : r.price.toFixed(2),
-      r.delta !== null ? r.delta.toFixed(2) : '0.00',
-      statusLabel(r.status),
-      r.omnibusViolation ? 'Yes' : 'No',
-      r.omnibusExcessDelta.toFixed(2),
-      r.exportedCompareAt !== null && r.exportedCompareAt !== undefined ? r.exportedCompareAt.toFixed(2) : '',
-      r.monthlyBleed.toFixed(2)
-    ]);
+    const rows = lastAudit.map((r) => {
+      const cleanMargin = Math.abs(r.marginPct) < 0.005 ? 0 : r.marginPct;
+      return [
+        r.sku,
+        r.title,
+        r.vendor,
+        activeCurrency,
+        r.price.toFixed(dec),
+        r.compareAt !== null && r.compareAt !== undefined ? r.compareAt.toFixed(dec) : '',
+        r.lowest30d !== null && r.lowest30d !== undefined ? r.lowest30d.toFixed(dec) : '',
+        r.landedCost.toFixed(dec),
+        r.breakEvenPrice !== null ? r.breakEvenPrice.toFixed(dec) : 'N/A',
+        cleanMargin.toFixed(2),
+        r.floorPct.toFixed(1),
+        r.safePrice !== null ? r.safePrice.toFixed(dec) : r.price.toFixed(dec),
+        r.delta !== null ? r.delta.toFixed(dec) : (0).toFixed(dec),
+        statusLabel(r.status),
+        r.omnibusViolation ? 'Yes' : 'No',
+        r.omnibusExcessDelta.toFixed(dec),
+        r.exportedCompareAt !== null && r.exportedCompareAt !== undefined ? r.exportedCompareAt.toFixed(dec) : '',
+        r.monthlyBleed.toFixed(dec)
+      ];
+    });
     downloadCsv('inkbevel-margin-risk-report.csv', headers, rows);
   });
 

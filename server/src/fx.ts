@@ -29,11 +29,12 @@ function rebaseFallbackRates(normalizedBase: string): Record<string, number> {
   return rebased;
 }
 
-let cached: { data: FxRates; expiresAt: number } | null = null;
+const fxCache = new Map<string, { data: FxRates; expiresAt: number }>();
 
 export async function getFxRates(base = 'USD'): Promise<FxRates> {
   const normalizedBase = base.toUpperCase();
-  if (cached && cached.data.base === normalizedBase && Date.now() < cached.expiresAt) {
+  const cached = fxCache.get(normalizedBase);
+  if (cached && Date.now() < cached.expiresAt) {
     return cached.data;
   }
 
@@ -62,7 +63,7 @@ export async function getFxRates(base = 'USD'): Promise<FxRates> {
       source: 'frankfurter',
       fetchedAt: new Date().toISOString(),
     };
-    cached = { data: result, expiresAt: Date.now() + CACHE_TTL_MS };
+    fxCache.set(normalizedBase, { data: result, expiresAt: Date.now() + CACHE_TTL_MS });
     return result;
   } catch {
     return {

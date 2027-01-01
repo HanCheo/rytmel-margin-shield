@@ -192,11 +192,23 @@
                 </summary>
                 <div class="controls-grid controls-secondary">
                   <div class="field">
+                    <label for="ctrl-currency" data-i18n="ctrl_currency">Store Currency</label>
+                    <select id="ctrl-currency">
+                      <option value="USD" selected>USD ($)</option>
+                      <option value="EUR">EUR (€)</option>
+                      <option value="GBP">GBP (£)</option>
+                      <option value="KRW">KRW (₩)</option>
+                      <option value="JPY">JPY (¥)</option>
+                      <option value="CAD">CAD (CA$)</option>
+                      <option value="AUD">AUD (A$)</option>
+                    </select>
+                  </div>
+                  <div class="field">
                     <label for="ctrl-freight-val" data-i18n="ctrl_freight">Inbound Freight</label>
                     <div class="input-joined">
-                      <input id="ctrl-freight-val" type="number" step="0.25" min="0" max="500" value="3.50" />
+                      <input id="ctrl-freight-val" type="number" step="0.25" min="0" max="1000000" value="3.50" />
                       <select id="ctrl-freight-mode" aria-label="Inbound freight unit">
-                        <option value="fixed" selected data-i18n="opt_fixed">$/unit</option>
+                        <option value="fixed" selected data-i18n="opt_fixed">Fixed/unit</option>
                         <option value="pct" data-i18n="opt_pct">% cost</option>
                       </select>
                     </div>
@@ -206,8 +218,8 @@
                     <input id="ctrl-fee-pct" type="number" step="0.1" min="0" max="25" value="2.9" />
                   </div>
                   <div class="field">
-                    <label for="ctrl-fee-fixed" data-i18n="ctrl_fee_fixed">Payment Fixed ($)</label>
-                    <input id="ctrl-fee-fixed" type="number" step="0.05" min="0" max="10" value="0.30" />
+                    <label for="ctrl-fee-fixed" data-i18n="ctrl_fee_fixed">Payment Fixed Fee</label>
+                    <input id="ctrl-fee-fixed" type="number" step="0.05" min="0" max="100000" value="0.30" />
                   </div>
                   <div class="field">
                     <label for="ctrl-rounding" data-i18n="ctrl_rounding">Psych Rounding</label>

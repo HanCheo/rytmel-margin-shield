@@ -29,8 +29,23 @@ import {
   subscribePlan,
   syncBilling,
 } from './lib/apiClient';
-import { detectInitialLang, persistLang, t, type I18nKey, type Lang } from './lib/i18n';
-import { computeOmnibusCompliance, roundMoney } from './lib/landedCost';
+import {
+  currencySymbol,
+  detectInitialLang,
+  formatCurrencyAmount,
+  formatPct,
+  formatWholeCurrency,
+  persistLang,
+  t,
+  type I18nKey,
+  type Lang,
+} from './lib/i18n';
+import {
+  computeOmnibusCompliance,
+  currencyDecimals,
+  roundCurrency,
+  roundMoney,
+} from './lib/landedCost';
 import type {
   AuditResponse,
   BillingInterval,
@@ -94,14 +109,6 @@ function sameShock(a: ShockParams, b: ShockParams): boolean {
   );
 }
 
-function fmtMoney(v: number | null): string {
-  if (v === null || !Number.isFinite(v)) return '—';
-  return '$' + v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-}
-
-function fmtWhole(v: number): string {
-  return '$' + Math.round(v).toLocaleString('en-US');
-}
 
 function statusText(lang: Lang, status: MarginStatus): string {
   if (status === 'loss') return t(lang, 'status_loss');
@@ -141,8 +148,47 @@ export function App() {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ kind: 'good' | 'loss'; text: string } | null>(null);
 
+  const shopCurrency = (audit?.fx.base || 'USD').toUpperCase();
+  const shopDecimals = currencyDecimals(shopCurrency);
+  const fmtMoney = useCallback(
+    (v: number | null) => formatCurrencyAmount(v, shopCurrency),
+    [shopCurrency],
+  );
+  const fmtWhole = useCallback(
+    (v: number) => formatWholeCurrency(v, shopCurrency),
+    [shopCurrency],
+  );
+
+  const selectionInitializedRef = useRef(false);
+  const auditReqSeqRef = useRef(0);
+  const langRef = useRef(lang);
+  langRef.current = lang;
+
+  const reconcileSelection = useCallback(
+    (evaluations: MarginEvaluation[], seedViolators: boolean) => {
+      if (seedViolators || !selectionInitializedRef.current) {
+        selectionInitializedRef.current = true;
+        const violators = evaluations
+          .filter((e) => e.recommendedPrice !== null)
+          .map((e) => e.variant.variantId);
+        setSelectedIds(new Set(violators));
+        return;
+      }
+      const validIds = new Set(evaluations.map((e) => e.variant.variantId));
+      setSelectedIds((prev) => {
+        const next = new Set<string>();
+        for (const id of prev) {
+          if (validIds.has(id)) next.add(id);
+        }
+        return next;
+      });
+    },
+    [],
+  );
+
   const loadAll = useCallback(
-    async (nextShock: ShockParams) => {
+    async (nextShock: ShockParams, seedViolators = false) => {
+      const seq = ++auditReqSeqRef.current;
       setBusy(true);
       try {
         const [auditData, jobsData, plansData] = await Promise.all([
@@ -150,23 +196,44 @@ export function App() {
           fetchJobs(),
           fetchPlans(),
         ]);
+        if (seq !== auditReqSeqRef.current) return;
         setAudit(auditData);
         setJobs(jobsData);
         setPlans(plansData);
-        const violators = auditData.evaluations
-          .filter((e) => e.recommendedPrice !== null)
-          .map((e) => e.variant.variantId);
-        setSelectedIds(new Set(violators));
+        reconcileSelection(auditData.evaluations, seedViolators);
       } catch (err) {
+        if (seq !== auditReqSeqRef.current) return;
         setNotice({
           kind: 'loss',
-          text: err instanceof Error ? err.message : 'Failed to load margin audit.',
+          text: err instanceof Error ? err.message : t(langRef.current, 'err_load_audit'),
         });
       } finally {
-        setBusy(false);
+        if (seq === auditReqSeqRef.current) setBusy(false);
       }
     },
-    [],
+    [reconcileSelection],
+  );
+
+  const loadAuditOnly = useCallback(
+    async (nextShock: ShockParams) => {
+      const seq = ++auditReqSeqRef.current;
+      setBusy(true);
+      try {
+        const auditData = await fetchAudit(nextShock);
+        if (seq !== auditReqSeqRef.current) return;
+        setAudit(auditData);
+        reconcileSelection(auditData.evaluations, false);
+      } catch (err) {
+        if (seq !== auditReqSeqRef.current) return;
+        setNotice({
+          kind: 'loss',
+          text: err instanceof Error ? err.message : t(langRef.current, 'err_load_audit'),
+        });
+      } finally {
+        if (seq === auditReqSeqRef.current) setBusy(false);
+      }
+    },
+    [reconcileSelection],
   );
 
   useEffect(() => {
@@ -174,6 +241,7 @@ export function App() {
   }, [lang]);
 
   const billingSyncedRef = useRef(false);
+  const initialShockSkippedRef = useRef(false);
 
   useEffect(() => {
     async function init() {
@@ -195,14 +263,26 @@ export function App() {
         } catch (err) {
           setNotice({
             kind: 'loss',
-            text: err instanceof Error ? err.message : 'Failed to sync subscription.',
+            text: err instanceof Error ? err.message : t(langRef.current, 'err_sync_billing'),
           });
         }
       }
-      await loadAll(shock);
+      await loadAll(shock, true);
     }
     void init();
-  }, [loadAll, shock]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    if (!initialShockSkippedRef.current) {
+      initialShockSkippedRef.current = true;
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      void loadAuditOnly(shock);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [shock, loadAuditOnly]);
 
   const ruleById = useMemo(
     () => new Map((audit?.rules ?? []).map((r) => [r.id, r])),
@@ -234,12 +314,13 @@ export function App() {
       const effectiveMarginPct = roundMoney(
         ((nextNetRev - ev.landedCost) / effectivePrice) * 100,
       );
-      const effectiveDelta = roundMoney(effectivePrice - ev.variant.price);
+      const effectiveDelta = roundCurrency(effectivePrice - ev.variant.price, shopDecimals);
       const belowFloor = effectiveMarginPct + 0.005 < ev.targetFloorPct;
       const currentUnitProfit = ev.netRevenue - ev.landedCost;
       const nextUnitProfit = nextNetRev - ev.landedCost;
-      const projectedMonthlyGain = roundMoney(
+      const projectedMonthlyGain = roundCurrency(
         Math.max(0, (nextUnitProfit - currentUnitProfit) * ev.monthlyUnits),
+        shopDecimals,
       );
 
       return {
@@ -251,7 +332,7 @@ export function App() {
         projectedMonthlyGain,
       };
     },
-    [priceOverrides, ruleById],
+    [priceOverrides, ruleById, shopDecimals],
   );
 
   const vendors = useMemo(() => {
@@ -317,13 +398,14 @@ export function App() {
 
   const protectedMonthlyProfitLive = useMemo(() => {
     if (!audit) return 0;
-    return roundMoney(
+    return roundCurrency(
       audit.evaluations.reduce(
         (sum, ev) => sum + computeEffectiveMetrics(ev).projectedMonthlyGain,
         0,
       ),
+      shopDecimals,
     );
-  }, [audit, computeEffectiveMetrics]);
+  }, [audit, computeEffectiveMetrics, shopDecimals]);
 
   const selectedProposals = useMemo<
     Array<
@@ -397,7 +479,10 @@ export function App() {
       });
       return;
     }
-    setPriceOverrides((prev) => ({ ...prev, [variantId]: roundMoney(parsed) }));
+    setPriceOverrides((prev) => ({
+      ...prev,
+      [variantId]: roundCurrency(parsed, shopDecimals),
+    }));
     setSelectedIds((prev) => {
       if (prev.has(variantId)) return prev;
       const next = new Set(prev);
@@ -412,7 +497,7 @@ export function App() {
       resetOverride(variantId);
       return;
     }
-    setPriceDrafts((prev) => ({ ...prev, [variantId]: val.toFixed(2) }));
+    setPriceDrafts((prev) => ({ ...prev, [variantId]: val.toFixed(shopDecimals) }));
   }
 
   function resetOverride(variantId: string) {
@@ -439,20 +524,36 @@ export function App() {
     });
   }
 
+  const omnibusViolatorIds = useMemo(
+    () =>
+      (audit?.evaluations ?? [])
+        .filter((e) => e.omnibusViolation)
+        .map((e) => e.variant.variantId),
+    [audit],
+  );
+  const allOmnibusClamped =
+    omnibusViolatorIds.length > 0 &&
+    omnibusViolatorIds.every((id) => clampOmnibusIds.has(id));
+
   function handleClampAllOmnibus() {
-    if (!audit) return;
-    const violators = audit.evaluations.filter((e) => e.omnibusViolation);
-    if (violators.length === 0) return;
-    const ids = violators.map((e) => e.variant.variantId);
-    setClampOmnibusIds(new Set(ids));
+    if (omnibusViolatorIds.length === 0) return;
+    if (allOmnibusClamped) {
+      setClampOmnibusIds(new Set());
+      setNotice({
+        kind: 'good',
+        text: t(lang, 'notice_omnibus_cleared'),
+      });
+      return;
+    }
+    setClampOmnibusIds(new Set(omnibusViolatorIds));
     setSelectedIds((prev) => {
       const next = new Set(prev);
-      for (const id of ids) next.add(id);
+      for (const id of omnibusViolatorIds) next.add(id);
       return next;
     });
     setNotice({
       kind: 'good',
-      text: t(lang, 'notice_omnibus_queued', { count: ids.length }),
+      text: t(lang, 'notice_omnibus_queued', { count: omnibusViolatorIds.length }),
     });
   }
 
@@ -469,8 +570,8 @@ export function App() {
       const job = await applyReprice({
         label:
           clampedCount > 0
-            ? `Inkbevel Margin & Omnibus Reprice (${payloadProposals.length} SKUs)`
-            : `Inkbevel Margin Reprice (${payloadProposals.length} SKUs)`,
+            ? t(lang, 'job_label_reprice_omnibus', { count: payloadProposals.length })
+            : t(lang, 'job_label_reprice', { count: payloadProposals.length }),
         source: 'manual',
         updateUnitCost: false,
         proposals: payloadProposals,
@@ -510,7 +611,7 @@ export function App() {
     } catch (err) {
       setNotice({
         kind: 'loss',
-        text: err instanceof Error ? err.message : 'Reprice apply failed.',
+        text: err instanceof Error ? err.message : t(lang, 'err_apply_reprice'),
       });
     } finally {
       setBusy(false);
@@ -529,7 +630,7 @@ export function App() {
     } catch (err) {
       setNotice({
         kind: 'loss',
-        text: err instanceof Error ? err.message : 'Failed to save rule.',
+        text: err instanceof Error ? err.message : t(lang, 'err_save_rule'),
       });
     } finally {
       setBusy(false);
@@ -546,7 +647,7 @@ export function App() {
     } catch (err) {
       setNotice({
         kind: 'loss',
-        text: err instanceof Error ? err.message : 'Failed to delete rule.',
+        text: err instanceof Error ? err.message : t(lang, 'err_delete_rule'),
       });
     } finally {
       setBusy(false);
@@ -566,7 +667,7 @@ export function App() {
     } catch (err) {
       setNotice({
         kind: 'loss',
-        text: err instanceof Error ? err.message : 'Rollback failed.',
+        text: err instanceof Error ? err.message : t(lang, 'err_rollback'),
       });
     } finally {
       setBusy(false);
@@ -582,15 +683,22 @@ export function App() {
         window.top?.location.assign(res.confirmationUrl);
         return;
       }
+      const planName = plans.find((p) => p.key === (res.plan ?? tier))?.name ?? tier;
+      const intervalLabel =
+        (res.interval ?? billingInterval) === 'ANNUAL'
+          ? t(lang, 'bill_annual')
+          : t(lang, 'bill_monthly');
       setNotice({
         kind: 'good',
-        text: res.message || `Switched plan to ${tier}.`,
+        text:
+          res.message ||
+          t(lang, 'notice_plan_switched', { plan: planName, interval: intervalLabel }),
       });
       await loadAll(shock);
     } catch (err) {
       setNotice({
         kind: 'loss',
-        text: err instanceof Error ? err.message : 'Billing request failed.',
+        text: err instanceof Error ? err.message : t(lang, 'err_billing'),
       });
     } finally {
       setBusy(false);
@@ -605,7 +713,15 @@ export function App() {
     setSearchQuery('');
     setVendorFilter('');
     setStatusFilter('all');
-    setShock({ costChangePct: 0, extraDutyPct: 0, fxShockPct: 0, extraFreightFixed: 0, fxBufferPct: 0 });
+    const baseline = {
+      costChangePct: 0,
+      extraDutyPct: 0,
+      fxShockPct: 0,
+      extraFreightFixed: 0,
+      fxBufferPct: 0,
+    };
+    setShock(baseline);
+    void loadAll(baseline, true);
     setNotice({ kind: 'good', text: t(lang, 'notice_demo_reset') });
   }
 
@@ -803,11 +919,14 @@ export function App() {
                   {audit.summary.omnibusViolations > 0 && (
                     <button
                       type="button"
-                      className="btn btn-secondary"
+                      className={`btn ${allOmnibusClamped ? 'btn-primary' : 'btn-secondary'}`}
+                      aria-pressed={allOmnibusClamped}
                       disabled={busy}
                       onClick={handleClampAllOmnibus}
                     >
-                      {t(lang, 'btn_clamp_omnibus', { count: audit.summary.omnibusViolations })}
+                      {allOmnibusClamped
+                        ? t(lang, 'btn_unclamp_omnibus', { count: audit.summary.omnibusViolations })
+                        : t(lang, 'btn_clamp_omnibus', { count: audit.summary.omnibusViolations })}
                     </button>
                   )}
                   <button
@@ -1019,7 +1138,9 @@ export function App() {
                             : 'val-good';
                       const draftValue =
                         priceDrafts[ev.variant.variantId] ??
-                        (metrics.effectivePrice !== null ? metrics.effectivePrice.toFixed(2) : '');
+                        (metrics.effectivePrice !== null
+                          ? metrics.effectivePrice.toFixed(shopDecimals)
+                          : '');
                       const deltaText =
                         metrics.effectiveDelta === null
                           ? '—'
@@ -1041,7 +1162,7 @@ export function App() {
                               type="checkbox"
                               disabled={!canApply}
                               checked={canApply && selectedIds.has(ev.variant.variantId)}
-                              aria-label={`Select ${ev.variant.sku}`}
+                              aria-label={t(lang, 'aria_select_sku', { sku: ev.variant.sku })}
                               onChange={() => toggleVariant(ev.variant.variantId)}
                             />
                           </td>
@@ -1051,7 +1172,8 @@ export function App() {
                             </div>
                             <div className="sku-sub">
                               {ev.variant.vendor} · {ev.variant.productType} · {t(lang, 'cost_meta')}{' '}
-                              {ev.baseUnitCost.toFixed(2)} {ev.supplierCurrency}
+                              {formatCurrencyAmount(ev.baseUnitCost, ev.supplierCurrency)}{' '}
+                              {ev.supplierCurrency}
                             </div>
                           </td>
                           <td>
@@ -1080,18 +1202,22 @@ export function App() {
                               {ev.breakEvenPrice !== null ? fmtMoney(ev.breakEvenPrice) : 'N/A'}
                             </div>
                           </td>
-                          <td className={`num mono ${marginClass}`}>{ev.netMarginPct.toFixed(1)}%</td>
+                          <td className={`num mono ${marginClass}`}>
+                            {formatPct(ev.netMarginPct)}
+                          </td>
                           <td className="num">
                             {metrics.effectivePrice !== null ? (
                               <div className="safe-price-cell">
                                 <div className="safe-price-input-row">
-                                  <span className="safe-price-prefix mono">$</span>
+                                  <span className="safe-price-prefix mono">
+                                    {currencySymbol(shopCurrency)}
+                                  </span>
                                   <input
                                     type="number"
-                                    step="0.01"
-                                    min="0.01"
+                                    step={shopDecimals === 0 ? '1' : '0.01'}
+                                    min={shopDecimals === 0 ? '1' : '0.01'}
                                     className={`safe-price-input mono ${metrics.belowFloor ? 'is-warn' : ''}`}
-                                    aria-label={`Safe price for ${ev.variant.sku}`}
+                                    aria-label={t(lang, 'aria_safe_price_sku', { sku: ev.variant.sku })}
                                     value={draftValue}
                                     onChange={(e) =>
                                       handleOverrideChange(ev.variant.variantId, e.target.value)
@@ -1104,8 +1230,10 @@ export function App() {
                                     <button
                                       type="button"
                                       className="safe-price-reset"
-                                      title="Reset to auto-calculated safe price"
-                                      aria-label={`Reset safe price for ${ev.variant.sku}`}
+                                      title={t(lang, 'title_reset_safe_price')}
+                                      aria-label={t(lang, 'aria_reset_safe_price', {
+                                        sku: ev.variant.sku,
+                                      })}
                                       onClick={() => resetOverride(ev.variant.variantId)}
                                     >
                                       <RotateCcw size={12} />
@@ -1114,7 +1242,8 @@ export function App() {
                                 </div>
                                 <div className="safe-price-meta mono">
                                   <span className={metrics.belowFloor ? 'val-warn' : 'val-good'}>
-                                    {t(lang, 'new_margin_meta')} {metrics.effectiveMarginPct.toFixed(1)}%
+                                    {t(lang, 'new_margin_meta')}{' '}
+                                    {formatPct(metrics.effectiveMarginPct)}
                                   </span>
                                   {metrics.belowFloor && (
                                     <span className="inline-floor-warn">
@@ -1138,7 +1267,10 @@ export function App() {
                               {ev.omnibusViolation && (
                                 <span
                                   className="status-pill status-omnibus mono"
-                                  title={`Compare-at exceeds 30-day lowest (${fmtMoney(ev.lowestPrice30d)}) by ${fmtMoney(ev.omnibusExcessDelta)}`}
+                                  title={t(lang, 'title_omnibus_excess', {
+                                    low: fmtMoney(ev.lowestPrice30d),
+                                    delta: fmtMoney(ev.omnibusExcessDelta),
+                                  })}
                                 >
                                   {t(lang, 'omnibus_badge', { delta: fmtMoney(ev.omnibusExcessDelta) })}
                                 </span>
@@ -1184,6 +1316,7 @@ export function App() {
         {tab === 'supplier' && (
           <SupplierCsvPanel
             lang={lang}
+            shopCurrency={shopCurrency}
             busy={busy}
             onPreviewCsv={previewSupplierCsv}
             onApplyProposals={async (params) => {
@@ -1199,11 +1332,13 @@ export function App() {
                   }),
                 });
                 await loadAll(shock);
+                return true;
               } catch (err) {
                 setNotice({
                   kind: 'loss',
-                  text: err instanceof Error ? err.message : 'Supplier apply failed.',
+                  text: err instanceof Error ? err.message : t(lang, 'err_supplier_apply'),
                 });
+                return false;
               } finally {
                 setBusy(false);
               }
@@ -1446,7 +1581,12 @@ export function App() {
       </main>
 
       {dryRunOpen && (
-        <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Confirm safe repricing">
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label={t(lang, 'aria_confirm_reprice')}
+        >
           <div className="modal-box">
             <div className="panel-head">
               <div>
@@ -1494,7 +1634,7 @@ export function App() {
                         </td>
                         <td className="num mono">{fmtMoney(p.landedCost)}</td>
                         <td className={`num mono ${p.belowFloor ? 'val-warn' : 'val-good'}`}>
-                          {p.nextMarginPct.toFixed(1)}%
+                          {formatPct(p.nextMarginPct)}
                           {p.belowFloor && (
                             <span className="inline-floor-warn" style={{ marginLeft: 6 }}>
                               &lt;{p.targetFloorPct}%

@@ -21,7 +21,12 @@ import {
   FALLBACK_FX,
   PLAN_LIMITS,
 } from './demoData';
-import { evaluateVariantMargin, parseSupplierCsv, roundMoney } from './landedCost';
+import {
+  evaluateVariantMargin,
+  matchCostRule,
+  parseSupplierCsv,
+  roundMoney,
+} from './landedCost';
 
 export const IS_STATIC_DEMO = import.meta.env.VITE_DEMO_ONLY === 'true';
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
@@ -208,8 +213,11 @@ export async function previewSupplierCsv(csvText: string): Promise<SupplierDiffR
         variantId: null,
         productId: null,
         inventoryItemId: null,
-        productTitle: 'Unmatched SKU',
-        supplierCurrency: row.currency ?? 'USD',
+        productTitle: '',
+        variantTitle: '',
+        supplierCurrency: (row.currency ?? fx.base).toUpperCase(),
+        ruleCurrency: null,
+        currencyMismatch: false,
         currentPrice: null,
         compareAtPrice: null,
         priorUnitCost: null,
@@ -218,6 +226,7 @@ export async function previewSupplierCsv(csvText: string): Promise<SupplierDiffR
         nextLandedCost: null,
         priorMarginPct: null,
         nextMarginPct: null,
+        postRepriceMarginPct: null,
         recommendedPrice: null,
         status: 'unmatched',
       });
@@ -225,20 +234,62 @@ export async function previewSupplierCsv(csvText: string): Promise<SupplierDiffR
     }
 
     matchedCount++;
+    const matchedRule = matchCostRule(variant, demoRules);
+    const ruleCurrency = matchedRule?.supplierCurrency
+      ? matchedRule.supplierCurrency.toUpperCase()
+      : null;
+    const rowCurrency = row.currency ? row.currency.toUpperCase() : '';
+    const currencyMismatch = Boolean(rowCurrency && ruleCurrency && rowCurrency !== ruleCurrency);
     const before = evaluateVariantMargin(variant, demoRules, fx);
-    const effectiveRules =
-      row.currency && row.currency !== before.supplierCurrency
-        ? demoRules.map((r) =>
-            r.id === before.appliedRuleId
-              ? { ...r, supplierCurrency: row.currency!, fxRateOverride: null }
-              : r,
-          )
-        : demoRules;
+    let effectiveRules = demoRules;
+    if (rowCurrency && rowCurrency !== before.supplierCurrency) {
+      if (before.appliedRuleId) {
+        effectiveRules = demoRules.map((r) =>
+          r.id === before.appliedRuleId
+            ? { ...r, supplierCurrency: rowCurrency, fxRateOverride: null }
+            : r,
+        );
+      } else {
+        effectiveRules = [
+          {
+            id: '__csv_currency_override__',
+            shop: DEMO_SHOP,
+            name: `CSV (${rowCurrency})`,
+            scopeType: 'all',
+            scopeValue: '*',
+            supplierCurrency: rowCurrency,
+            fxRateOverride: null,
+            fxBufferPct: 0,
+            dutyPct: 0,
+            freightFixed: 0,
+            freightPct: 0,
+            paymentFeePct: 2.9,
+            paymentFeeFixed: 0.3,
+            targetMarginFloorPct: 35,
+            rounding: '.99',
+            autoApply: false,
+            enabled: true,
+            updatedAt: '',
+          },
+          ...demoRules,
+        ];
+      }
+    }
     const after = evaluateVariantMargin(
       { ...variant, unitCost: row.nextUnitCost },
       effectiveRules,
       fx,
     );
+    const feePct = matchedRule?.paymentFeePct ?? 2.9;
+    const feeFixed = matchedRule?.paymentFeeFixed ?? 0.3;
+    const postRepriceMarginPct =
+      after.recommendedPrice !== null && after.recommendedPrice > 0
+        ? roundMoney(
+            ((after.recommendedPrice * (1 - feePct / 100) - feeFixed - after.landedCost) /
+              after.recommendedPrice) *
+              100,
+          )
+        : after.netMarginPct;
     items.push({
       sku: variant.sku,
       matched: true,
@@ -246,7 +297,10 @@ export async function previewSupplierCsv(csvText: string): Promise<SupplierDiffR
       productId: variant.productId,
       inventoryItemId: variant.inventoryItemId,
       productTitle: variant.productTitle,
+      variantTitle: variant.variantTitle,
       supplierCurrency: after.supplierCurrency,
+      ruleCurrency,
+      currencyMismatch,
       currentPrice: variant.price,
       compareAtPrice: variant.compareAtPrice,
       priorUnitCost: variant.unitCost,
@@ -255,6 +309,7 @@ export async function previewSupplierCsv(csvText: string): Promise<SupplierDiffR
       nextLandedCost: after.landedCost,
       priorMarginPct: before.netMarginPct,
       nextMarginPct: after.netMarginPct,
+      postRepriceMarginPct,
       recommendedPrice: after.recommendedPrice,
       status: after.status,
     });
@@ -389,21 +444,28 @@ export async function fetchPlans(): Promise<PlanLimits[]> {
 export async function subscribePlan(
   tier: BillingTier,
   interval: BillingInterval,
-): Promise<{ confirmationUrl: string | null; plan?: PlanKey; message?: string }> {
+): Promise<{
+  confirmationUrl: string | null;
+  plan?: PlanKey;
+  interval?: BillingInterval;
+  message?: string;
+}> {
   if (!IS_STATIC_DEMO) {
-    return requestJson<{ confirmationUrl: string | null; plan?: PlanKey; message?: string }>(
-      '/api/billing/subscribe',
-      {
-        method: 'POST',
-        body: JSON.stringify({ tier, interval }),
-      },
-    );
+    return requestJson<{
+      confirmationUrl: string | null;
+      plan?: PlanKey;
+      interval?: BillingInterval;
+      message?: string;
+    }>('/api/billing/subscribe', {
+      method: 'POST',
+      body: JSON.stringify({ tier, interval }),
+    });
   }
   demoPlan = tier;
   return {
     confirmationUrl: null,
     plan: tier,
-    message: `Interactive demo switched to ${PLAN_LIMITS[tier].name} (${interval === 'ANNUAL' ? 'Annual' : 'Monthly'}).`,
+    interval,
   };
 }
 

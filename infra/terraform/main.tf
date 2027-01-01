@@ -16,8 +16,8 @@ locals {
   )
 
   secret_values = {
-    "shopify-api-secret" = var.shopify_api_secret
-    "cron-secret"        = var.cron_secret
+    "shopify-api-secret"   = var.shopify_api_secret
+    "token-encryption-key" = var.token_encryption_key
   }
 }
 
@@ -118,6 +118,15 @@ resource "google_firestore_field" "snapshot_ttl" {
   ttl_config {}
 }
 
+resource "google_firestore_field" "snapshot_chunks_ttl" {
+  project    = var.project_id
+  database   = google_firestore_database.default.name
+  collection = "chunks"
+  field      = "expiresAtDate"
+
+  ttl_config {}
+}
+
 resource "google_firestore_field" "price_history_ttl" {
   project    = var.project_id
   database   = google_firestore_database.default.name
@@ -172,7 +181,7 @@ resource "google_cloud_run_v2_service" "app" {
   name                = var.service_name
   location            = var.region
   ingress             = "INGRESS_TRAFFIC_ALL"
-  deletion_protection = false
+  deletion_protection = var.cloud_run_deletion_protection
 
   template {
     service_account = google_service_account.runtime.email
@@ -224,6 +233,16 @@ resource "google_cloud_run_v2_service" "app" {
       }
 
       env {
+        name  = "HOST"
+        value = var.app_host
+      }
+
+      env {
+        name  = "CLOUD_RUN_SERVICE_URL"
+        value = var.app_host
+      }
+
+      env {
         name  = "CRON_SERVICE_ACCOUNT_EMAIL"
         value = google_service_account.scheduler.email
       }
@@ -239,10 +258,10 @@ resource "google_cloud_run_v2_service" "app" {
       }
 
       env {
-        name = "CRON_SECRET"
+        name = "TOKEN_ENCRYPTION_KEY"
         value_source {
           secret_key_ref {
-            secret  = google_secret_manager_secret.secrets["cron-secret"].secret_id
+            secret  = google_secret_manager_secret.secrets["token-encryption-key"].secret_id
             version = "latest"
           }
         }
@@ -281,14 +300,14 @@ resource "google_cloud_scheduler_job" "margin_tick" {
   description      = "Triggers isolated per-store FX and margin-floor evaluation"
   schedule         = var.scheduler_cron
   time_zone        = "Etc/UTC"
-  attempt_deadline = "120s"
+  attempt_deadline = "300s"
 
   http_target {
     http_method = "POST"
     uri         = "${google_cloud_run_v2_service.app.uri}/api/cron/tick"
     oidc_token {
       service_account_email = google_service_account.scheduler.email
-      audience              = google_cloud_run_v2_service.app.uri
+      audience              = var.app_host != "" ? var.app_host : google_cloud_run_v2_service.app.uri
     }
   }
 

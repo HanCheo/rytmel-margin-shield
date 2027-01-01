@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { currencyDecimals } from './landedCost.js';
 import { PLAN_LIMITS, type Store } from './store.js';
 import type { BillingInterval, BillingTier, CatalogVariant, PlanKey } from './types.js';
 
@@ -166,6 +167,7 @@ async function postTokenForm(
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: params.toString(),
+    signal: AbortSignal.timeout(15_000),
   });
   if (!res.ok) {
     throw new TokenHttpError(`Shopify ${label} failed (${res.status})`, res.status);
@@ -430,13 +432,39 @@ function mapVariantNode(product: RawProductNode, v: RawVariantNode): CatalogVari
   };
 }
 
+export interface ShopMeta {
+  currencyCode: string;
+  partnerDevelopment: boolean;
+}
+
+export async function fetchShopMeta(shop: string, accessToken: string): Promise<ShopMeta> {
+  const query = `
+    query FetchShopMeta {
+      shop {
+        currencyCode
+        plan {
+          partnerDevelopment
+        }
+      }
+    }
+  `;
+  const data = await shopifyGraphql<{
+    shop?: { currencyCode?: string | null; plan?: { partnerDevelopment?: boolean | null } | null } | null;
+  }>(shop, accessToken, query);
+  return {
+    currencyCode: (data.shop?.currencyCode || 'USD').toUpperCase(),
+    partnerDevelopment: Boolean(data.shop?.plan?.partnerDevelopment),
+  };
+}
+
 /** Full product + variant pagination (never truncates products with >100 variants) */
 export async function fetchShopifyCatalog(
   shop: string,
   accessToken: string,
-): Promise<CatalogVariant[]> {
+): Promise<{ variants: CatalogVariant[]; shopCurrency: string }> {
   const productsQuery = `
     query FetchProducts($cursor: String) {
+      shop { currencyCode }
       products(first: 50, after: $cursor) {
         pageInfo { hasNextPage endCursor }
         nodes {
@@ -468,15 +496,21 @@ export async function fetchShopifyCatalog(
   `;
 
   const results: CatalogVariant[] = [];
+  let shopCurrency = 'USD';
   let cursor: string | null = null;
 
   do {
     const data: {
+      shop?: { currencyCode?: string | null } | null;
       products: {
         pageInfo: { hasNextPage: boolean; endCursor: string | null };
         nodes: RawProductNode[];
       };
     } = await shopifyGraphql(shop, accessToken, productsQuery, { cursor });
+
+    if (data.shop?.currencyCode) {
+      shopCurrency = data.shop.currencyCode.toUpperCase();
+    }
 
     for (const product of data.products.nodes) {
       for (const v of product.variants.nodes) {
@@ -509,7 +543,7 @@ export async function fetchShopifyCatalog(
     cursor = data.products.pageInfo.hasNextPage ? data.products.pageInfo.endCursor : null;
   } while (cursor);
 
-  return results;
+  return { variants: results, shopCurrency };
 }
 
 /**
@@ -609,7 +643,9 @@ export async function pushShopifyVariantPricesPartialSafe(
   shop: string,
   accessToken: string,
   updates: VariantPriceUpdate[],
+  currencyCode = 'USD',
 ): Promise<PartialSafeResult<VariantPriceUpdate>> {
+  const decimals = currencyDecimals(currencyCode);
   const byProduct = new Map<string, VariantPriceUpdate[]>();
   for (const u of updates) {
     const arr = byProduct.get(u.productId) ?? [];
@@ -636,8 +672,9 @@ export async function pushShopifyVariantPricesPartialSafe(
           productId,
           variants: chunk.map((item) => ({
             id: item.variantId,
-            price: item.price.toFixed(2),
-            compareAtPrice: item.compareAtPrice === null ? null : item.compareAtPrice.toFixed(2),
+            price: item.price.toFixed(decimals),
+            compareAtPrice:
+              item.compareAtPrice === null ? null : item.compareAtPrice.toFixed(decimals),
           })),
         });
         const errs = res.productVariantsBulkUpdate.userErrors;
@@ -670,7 +707,9 @@ export async function pushShopifyInventoryCostsBounded(
   shop: string,
   accessToken: string,
   updates: InventoryCostUpdate[],
+  currencyCode = 'USD',
 ): Promise<PartialSafeResult<InventoryCostUpdate>> {
+  const decimals = currencyDecimals(currencyCode);
   const valid = updates.filter((u) => Boolean(u.inventoryItemId));
   if (valid.length === 0) return { succeeded: [], error: null };
 
@@ -696,7 +735,7 @@ export async function pushShopifyInventoryCostsBounded(
           inventoryItemUpdate: { userErrors: Array<{ field: string[]; message: string }> };
         }>(shop, accessToken, mutation, {
           id: item.inventoryItemId,
-          input: { cost: item.cost.toFixed(2) },
+          input: { cost: item.cost.toFixed(decimals) },
         });
         const errs = res.inventoryItemUpdate.userErrors;
         if (errs.length > 0) {

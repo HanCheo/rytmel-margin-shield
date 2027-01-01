@@ -42,61 +42,71 @@
           <span class="brand-name">Inkbevel Margin</span>
         </a>
         <div class="topbar-actions">
-          <a class="btn btn-secondary" href="../">CSV Audit</a>
-          <a class="btn btn-primary" href="../demo/">Launch Demo</a>
+          <div class="lang-toggle" role="group" aria-label="Language">
+            <button type="button" class="lang-btn is-active" data-lang="en" aria-pressed="true">EN</button>
+            <button type="button" class="lang-btn" data-lang="ko" aria-pressed="false">한국어</button>
+          </div>
+          <a class="btn btn-secondary" href="../" data-i18n="nav_audit">CSV Audit</a>
+          <a class="btn btn-primary" href="../demo/" data-i18n="nav_demo">Launch Demo</a>
         </div>
       </div>
     </header>
 
     <main class="privacy-main">
       <div class="container privacy-doc">
-        <h1>Privacy Policy</h1>
-        <p class="privacy-meta">Effective date: April 2026 · Contact: <a href="mailto:support@inkbevel.com">support@inkbevel.com</a></p>
+        <h1 data-i18n="title">Privacy Policy</h1>
+        <p class="privacy-meta">
+          <span data-i18n="meta_effective">Effective date: April 2026 · Contact:</span>
+          <a href="mailto:support@inkbevel.com">support@inkbevel.com</a>
+        </p>
 
         <section class="privacy-section">
-          <h2>1. Summary of Data Handling</h2>
-          <p>
+          <h2 data-i18n="s1_h">1. Summary of Data Handling</h2>
+          <p data-i18n="s1_p">
             Inkbevel Margin is designed to minimize stored merchant data. We do not collect, read, or store Shopify shopper personal data (such as customer names, addresses, payment methods, or order histories).
           </p>
         </section>
 
         <section class="privacy-section">
-          <h2>2. Free Browser CSV Audit</h2>
-          <p>
+          <h2 data-i18n="s2_h">2. Free Browser CSV Audit</h2>
+          <p data-i18n="s2_p">
             The free CSV Margin &amp; EU Omnibus Audit tool runs 100% inside your browser. Uploaded CSV files are parsed and exported locally in memory. Zero bytes of your CSV file are uploaded to our servers, and no account or server storage is used.
           </p>
         </section>
 
         <section class="privacy-section">
-          <h2>3. Installed Shopify App Storage by Tier</h2>
+          <h2 data-i18n="s3_h">3. Installed Shopify App Storage by Tier</h2>
           <ul class="privacy-list">
             <li>
-              <strong>Free Preview tier:</strong> Stores only your Shopify store domain, your OAuth session token encrypted at rest with AES-256-GCM, plan status, and up to 3 merchant-authored landed-cost rules. Zero catalog snapshots or CSV uploads are stored.
+              <strong data-i18n="s3_free_label">Free Preview tier:</strong>
+              <span data-i18n="s3_free_body">Stores only your Shopify store domain, your OAuth session token encrypted at rest with AES-256-GCM, plan status, and up to 3 merchant-authored landed-cost rules. Zero catalog snapshots or CSV uploads are stored.</span>
             </li>
             <li>
-              <strong>Paid tiers (Shield, Automation, Multi-Market):</strong> In addition to encrypted session and rule configuration, we store pre-change rollback snapshots (SKU, price, compare-at price, and unit cost) with automatic expiration based on your plan (30, 60, or 90 days), plus a 30-day rolling variant price history (35-day automatic TTL) used exclusively for EU Omnibus 30-day lowest-price compliance.
+              <strong data-i18n="s3_paid_label">Paid tiers (Shield, Automation, Multi-Market):</strong>
+              <span data-i18n="s3_paid_body">In addition to encrypted session and rule configuration, we store pre-change rollback snapshots (SKU, price, compare-at price, and unit cost) with automatic expiration based on your plan (30, 60, or 90 days), plus a 30-day rolling variant price history (31-day automatic TTL) used exclusively for EU Omnibus 30-day lowest-price compliance.</span>
             </li>
           </ul>
         </section>
 
         <section class="privacy-section">
-          <h2>4. Exchange Rates &amp; Third-Party Services</h2>
-          <p>
+          <h2 data-i18n="s4_h">4. Exchange Rates &amp; Third-Party Services</h2>
+          <p data-i18n="s4_p">
             Daily reference exchange rates are fetched from the European Central Bank via Frankfurter without transmitting any store, SKU, or merchant identifiers.
           </p>
         </section>
 
         <section class="privacy-section">
-          <h2>5. Shopify Mandatory GDPR &amp; Uninstall Erasure</h2>
-          <p>
-            Inkbevel Margin implements Shopify's mandatory compliance webhooks (<code>customers/data_request</code>, <code>customers/redact</code>, and <code>shop/redact</code>) as well as <code>app/uninstalled</code>. Because no customer PII is stored, customer requests return an immediate acknowledgement; on uninstall or <code>shop/redact</code>, all stored sessions, rules, rollback snapshots, and variant price history for the shop are permanently deleted.
+          <h2 data-i18n="s5_h">5. Shopify Mandatory GDPR &amp; Uninstall Erasure</h2>
+          <p data-i18n="s5_p">
+            Inkbevel Margin implements Shopify's mandatory compliance webhooks (customers/data_request, customers/redact, and shop/redact) as well as app/uninstalled. Because no customer PII is stored, customer requests return an immediate acknowledgement; on uninstall or shop/redact, all stored sessions, rules, rollback snapshots, and variant price history for the shop are permanently deleted.
           </p>
         </section>
 
         <section class="privacy-section">
-          <h2>6. Contact</h2>
+          <h2 data-i18n="s6_h">6. Contact</h2>
           <p>
-            For privacy inquiries, security reports, or data deletion verification, email <a href="mailto:support@inkbevel.com">support@inkbevel.com</a>.
+            <span data-i18n="s6_p">For privacy inquiries, security reports, or data deletion verification, email</span>
+            <a href="mailto:support@inkbevel.com">support@inkbevel.com</a>.
           </p>
         </section>
       </div>
@@ -109,12 +119,120 @@
           <span>Inkbevel Margin</span>
         </div>
         <div class="footer-links">
-          <a href="../">Free CSV Audit</a>
-          <a href="../demo/">Embedded App Demo</a>
+          <a href="../" data-i18n="footer_audit">Free CSV Audit</a>
+          <a href="../demo/" data-i18n="footer_demo">Embedded App Demo</a>
           <a href="https://inkbevel.com" target="_blank" rel="noopener noreferrer">inkbevel.com</a>
           <a href="mailto:support@inkbevel.com">support@inkbevel.com</a>
         </div>
       </div>
     </footer>
+
+    <script>
+      (function () {
+        var KEY = 'inkbevel_lang';
+        var LEGACY = 'inkbevel_site_lang';
+        var DICT = {
+          en: {
+            doc_title: 'Privacy Policy — Inkbevel Margin',
+            nav_audit: 'CSV Audit',
+            nav_demo: 'Launch Demo',
+            title: 'Privacy Policy',
+            meta_effective: 'Effective date: April 2026 · Contact:',
+            s1_h: '1. Summary of Data Handling',
+            s1_p: 'Inkbevel Margin is designed to minimize stored merchant data. We do not collect, read, or store Shopify shopper personal data (such as customer names, addresses, payment methods, or order histories).',
+            s2_h: '2. Free Browser CSV Audit',
+            s2_p: 'The free CSV Margin & EU Omnibus Audit tool runs 100% inside your browser. Uploaded CSV files are parsed and exported locally in memory. Zero bytes of your CSV file are uploaded to our servers, and no account or server storage is used.',
+            s3_h: '3. Installed Shopify App Storage by Tier',
+            s3_free_label: 'Free Preview tier:',
+            s3_free_body: 'Stores only your Shopify store domain, your OAuth session token encrypted at rest with AES-256-GCM, plan status, and up to 3 merchant-authored landed-cost rules. Zero catalog snapshots or CSV uploads are stored.',
+            s3_paid_label: 'Paid tiers (Shield, Automation, Multi-Market):',
+            s3_paid_body: 'In addition to encrypted session and rule configuration, we store pre-change rollback snapshots (SKU, price, compare-at price, and unit cost) with automatic expiration based on your plan (30, 60, or 90 days), plus a 30-day rolling variant price history (31-day automatic TTL) used exclusively for EU Omnibus 30-day lowest-price compliance.',
+            s4_h: '4. Exchange Rates & Third-Party Services',
+            s4_p: 'Daily reference exchange rates are fetched from the European Central Bank via Frankfurter without transmitting any store, SKU, or merchant identifiers.',
+            s5_h: '5. Shopify Mandatory GDPR & Uninstall Erasure',
+            s5_p: "Inkbevel Margin implements Shopify's mandatory compliance webhooks (customers/data_request, customers/redact, and shop/redact) as well as app/uninstalled. Because no customer PII is stored, customer requests return an immediate acknowledgement; on uninstall or shop/redact, all stored sessions, rules, rollback snapshots, and variant price history for the shop are permanently deleted.",
+            s6_h: '6. Contact',
+            s6_p: 'For privacy inquiries, security reports, or data deletion verification, email',
+            footer_audit: 'Free CSV Audit',
+            footer_demo: 'Embedded App Demo'
+          },
+          ko: {
+            doc_title: '개인정보 처리방침 — Inkbevel Margin',
+            nav_audit: 'CSV 진단',
+            nav_demo: '데모 열기',
+            title: '개인정보 처리방침',
+            meta_effective: '시행일: 2026년 4월 · 문의:',
+            s1_h: '1. 데이터 처리 요약',
+            s1_p: 'Inkbevel Margin은 저장되는 스토어 데이터를 최소화하도록 설계되었습니다. 구매자 개인정보(고객 이름, 주소, 결제 수단, 주문 이력 등)는 수집, 조회 또는 저장하지 않습니다.',
+            s2_h: '2. 무료 브라우저 CSV 진단',
+            s2_p: '무료 CSV 마진 및 EU Omnibus 진단 도구는 100% 브라우저 내부에서만 실행됩니다. 업로드한 CSV 파일은 메모리에서 로컬로 파싱 및 내보내기되며, 서버로 전송되는 데이터는 0바이트입니다.',
+            s3_h: '3. 요금제별 Shopify 앱 저장 데이터',
+            s3_free_label: 'Free Preview 요금제:',
+            s3_free_body: 'Shopify 스토어 도메인, AES-256-GCM으로 암호화된 OAuth 세션 토큰, 요금제 상태 및 최대 3개의 랜디드 원가 규칙만 저장합니다. 카탈로그 스냅샷이나 CSV 파일은 저장하지 않습니다.',
+            s3_paid_label: '유료 요금제 (Shield, Automation, Multi-Market):',
+            s3_paid_body: '암호화된 세션과 규칙 설정 외에 요금제별 자동 만료(30일, 60일 또는 90일)가 적용되는 변경 전 롤백 스냅샷(SKU, 판매가, 정가, 단가)과 EU Omnibus 30일 최저가 준수 전용 30일 롤링 옵션 가격 이력(31일 자동 TTL)을 저장합니다.',
+            s4_h: '4. 환율 및 제3자 서비스',
+            s4_p: '일일 기준 환율은 스토어, SKU 또는 판매자 식별자를 전혀 전송하지 않고 Frankfurter를 통해 유럽중앙은행(ECB)에서 조회합니다.',
+            s5_h: '5. Shopify 필수 GDPR 및 앱 삭제 시 파기',
+            s5_p: 'Inkbevel Margin은 Shopify 필수 규정 준수 웹훅(customers/data_request, customers/redact, shop/redact)과 app/uninstalled를 구현합니다. 고객 개인정보를 저장하지 않으므로 고객 요청에는 즉시 응답하며, 앱 삭제 또는 shop/redact 수신 시 해당 스토어의 세션, 규칙, 롤백 스냅샷 및 가격 이력을 영구 삭제합니다.',
+            s6_h: '6. 문의처',
+            s6_p: '개인정보 문의, 보안 제보 또는 데이터 삭제 확인은 다음 이메일로 연락해 주세요:',
+            footer_audit: '무료 CSV 진단',
+            footer_demo: '임베디드 앱 데모'
+          }
+        };
+
+        function detectLang() {
+          try {
+            var p = new URLSearchParams(window.location.search);
+            var q = (p.get('lang') || p.get('locale') || '').toLowerCase();
+            if (q.startsWith('ko')) return 'ko';
+            if (q.startsWith('en')) return 'en';
+          } catch (_) {}
+          try {
+            var saved = localStorage.getItem(KEY) || localStorage.getItem(LEGACY);
+            if (saved === 'ko' || saved === 'en') return saved;
+          } catch (_) {}
+          var langs = Array.isArray(navigator.languages) && navigator.languages.length ? navigator.languages : [navigator.language || ''];
+          for (var i = 0; i < langs.length; i++) {
+            if (String(langs[i]).toLowerCase().startsWith('ko')) return 'ko';
+          }
+          return 'en';
+        }
+
+        function apply(lang) {
+          var code = lang === 'ko' ? 'ko' : 'en';
+          var dict = DICT[code];
+          document.documentElement.lang = code;
+          document.title = dict.doc_title;
+          try {
+            localStorage.setItem(KEY, code);
+            localStorage.setItem(LEGACY, code);
+          } catch (_) {}
+          document.querySelectorAll('.lang-btn[data-lang]').forEach(function (btn) {
+            var active = btn.dataset.lang === code;
+            btn.classList.toggle('is-active', active);
+            btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+          });
+          document.querySelectorAll('[data-i18n]').forEach(function (el) {
+            var k = el.getAttribute('data-i18n');
+            if (k && dict[k]) el.textContent = dict[k];
+          });
+          document.querySelectorAll('a[href^="../"]').forEach(function (link) {
+            var raw = link.getAttribute('href') || '';
+            var base = raw.split('?')[0];
+            link.setAttribute('href', base + '?lang=' + code);
+          });
+        }
+
+        document.querySelectorAll('.lang-btn[data-lang]').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            apply(btn.dataset.lang);
+          });
+        });
+
+        apply(detectLang());
+      })();
+    </script>
   </body>
 </html>

@@ -16,6 +16,7 @@ import {
   ensureShopSessionViaTokenExchange,
   exchangeAccessToken,
   fetchActiveSubscription,
+  fetchShopMeta,
   getValidAccessToken,
   isValidShopDomain,
   verifyQueryHmac,
@@ -35,7 +36,7 @@ import {
 const PORT = Number(process.env.PORT) || 8080;
 const SCOPES =
   process.env.SCOPES ||
-  'read_products,write_products,read_inventory,write_inventory,read_markets';
+  'read_products,write_products,read_inventory,write_inventory';
 const OAUTH_STATE_COOKIE = 'inkbevel_oauth_state';
 
 const store = createStore();
@@ -122,26 +123,38 @@ function parseCookies(header: string | undefined): Record<string, string> {
     if (idx <= 0) continue;
     const key = part.slice(0, idx).trim();
     const val = part.slice(idx + 1).trim();
-    if (key) out[key] = decodeURIComponent(val);
+    if (!key) continue;
+    try {
+      out[key] = decodeURIComponent(val);
+    } catch {
+      out[key] = val;
+    }
   }
   return out;
 }
 
-function signOAuthState(state: string, secret: string): string {
-  return crypto.createHmac('sha256', secret).update(state).digest('hex');
+const OAUTH_STATE_TTL_MS = 10 * 60 * 1000;
+
+function signOAuthState(state: string, shop: string, expMs: number, secret: string): string {
+  return crypto
+    .createHmac('sha256', secret)
+    .update(`${state}:${shop.toLowerCase()}:${expMs}`)
+    .digest('hex');
 }
 
 function verifyOAuthState(
   queryState: string,
+  shop: string,
   cookieValue: string | undefined,
   secret: string,
 ): boolean {
-  if (!queryState || !cookieValue || !secret) return false;
+  if (!queryState || !shop || !cookieValue || !secret) return false;
   const parts = cookieValue.split('.');
-  if (parts.length !== 2) return false;
-  const [cookieState, cookieSig] = parts;
-  if (!cookieState || !cookieSig) return false;
-  const expectedSig = signOAuthState(cookieState, secret);
+  if (parts.length !== 3) return false;
+  const [cookieState, expRaw, cookieSig] = parts;
+  const expMs = Number(expRaw);
+  if (!cookieState || !cookieSig || !Number.isFinite(expMs) || expMs < Date.now()) return false;
+  const expectedSig = signOAuthState(cookieState, shop, expMs, secret);
   const a = Buffer.from(queryState, 'utf8');
   const b = Buffer.from(cookieState, 'utf8');
   const sigA = Buffer.from(cookieSig, 'utf8');
@@ -150,15 +163,11 @@ function verifyOAuthState(
   return crypto.timingSafeEqual(a, b) && crypto.timingSafeEqual(sigA, sigB);
 }
 
-function isAuthorizedCronSecret(headerValue: string | undefined): boolean {
-  const expected = process.env.CRON_SECRET;
-  if (!expected || !headerValue) return false;
-  const a = crypto.createHash('sha256').update(expected).digest();
-  const b = crypto.createHash('sha256').update(headerValue).digest();
-  return crypto.timingSafeEqual(a, b);
-}
-
 async function isAuthorizedGoogleOidc(req: express.Request): Promise<boolean> {
+  const expectedEmail = process.env.CRON_SERVICE_ACCOUNT_EMAIL?.trim().toLowerCase();
+  const expectedAud = process.env.CLOUD_RUN_SERVICE_URL?.trim().replace(/\/$/, '');
+  if (!expectedEmail || !expectedAud) return false;
+
   const authHeader = req.get('authorization') ?? '';
   if (!authHeader.startsWith('Bearer ')) return false;
   const idToken = authHeader.slice(7).trim();
@@ -183,30 +192,15 @@ async function isAuthorizedGoogleOidc(req: express.Request): Promise<boolean> {
     if (!validIssuer || !Number.isFinite(expSec) || expSec * 1000 <= Date.now()) {
       return false;
     }
-    const expectedAud = (process.env.CLOUD_RUN_SERVICE_URL?.trim() || resolveHost(req)).replace(
-      /\/$/,
-      '',
-    );
     const tokenAud = (payload.aud ?? '').replace(/\/$/, '');
     if (!tokenAud || (tokenAud !== expectedAud && !tokenAud.startsWith(`${expectedAud}/`))) {
       return false;
     }
-    const expectedEmail = process.env.CRON_SERVICE_ACCOUNT_EMAIL?.trim().toLowerCase();
-    if (expectedEmail) {
-      const verified = payload.email_verified === true || payload.email_verified === 'true';
-      if (!verified || payload.email?.toLowerCase() !== expectedEmail) {
-        return false;
-      }
-    }
-    return true;
+    const verified = payload.email_verified === true || payload.email_verified === 'true';
+    return verified && payload.email?.toLowerCase() === expectedEmail;
   } catch {
     return false;
   }
-}
-
-async function isAuthorizedCronRequest(req: express.Request): Promise<boolean> {
-  if (isAuthorizedCronSecret(req.get('X-Cron-Secret'))) return true;
-  return isAuthorizedGoogleOidc(req);
 }
 
 function escapeHtmlAttr(value: string): string {
@@ -313,7 +307,7 @@ app.get('/privacy', (_req, res) => {
     <h2>Customer Personal Data</h2>
     <p>Inkbevel Margin does <strong>not</strong> collect, read, or store Shopify customer personal data.</p>
     <h2>Retention &amp; Deletion</h2>
-    <p>Rollback snapshots expire automatically per plan retention window (30–90 days on paid plans), and 30-day price history expires automatically after 30 days. All store data is deleted immediately when the app is uninstalled or upon store erasure request.</p>
+    <p>Rollback snapshots expire automatically per plan retention window (30–90 days on paid plans), and 30-day price history expires automatically after a 31-day automatic TTL (covering the rolling 30-day EU Omnibus window). All store data is deleted immediately when the app is uninstalled or upon store erasure request.</p>
   </main>
 </body>
 </html>`);
@@ -334,10 +328,11 @@ app.get('/api/auth', (req, res) => {
     return;
   }
   const state = crypto.randomBytes(24).toString('hex');
-  const sig = signOAuthState(state, apiSecret);
+  const expMs = Date.now() + OAUTH_STATE_TTL_MS;
+  const sig = signOAuthState(state, shop, expMs, apiSecret);
   const isSecure = req.secure || process.env.NODE_ENV === 'production';
   const cookieAttrs = [
-    `${OAUTH_STATE_COOKIE}=${encodeURIComponent(`${state}.${sig}`)}`,
+    `${OAUTH_STATE_COOKIE}=${encodeURIComponent(`${state}.${expMs}.${sig}`)}`,
     'HttpOnly',
     'SameSite=Lax',
     'Path=/api/auth/callback',
@@ -373,7 +368,7 @@ app.get('/api/auth/callback', async (req, res) => {
       return;
     }
     const cookies = parseCookies(req.get('cookie'));
-    if (!verifyOAuthState(state, cookies[OAUTH_STATE_COOKIE], apiSecret)) {
+    if (!verifyOAuthState(state, shop, cookies[OAUTH_STATE_COOKIE], apiSecret)) {
       res.status(403).send('Invalid or expired OAuth state.');
       return;
     }
@@ -382,10 +377,16 @@ app.get('/api/auth/callback', async (req, res) => {
       return;
     }
     const token = await exchangeAccessToken(shop, code);
-    const activeSub = await fetchActiveSubscription(shop, token.accessToken).catch(() => ({
-      plan: 'free' as PlanKey,
-      subscriptionId: null,
-    }));
+    const [activeSub, shopMeta] = await Promise.all([
+      fetchActiveSubscription(shop, token.accessToken).catch(() => ({
+        plan: 'free' as PlanKey,
+        subscriptionId: null,
+      })),
+      fetchShopMeta(shop, token.accessToken).catch(() => ({
+        currencyCode: 'USD',
+        partnerDevelopment: false,
+      })),
+    ]);
     await store.upsertShop({
       shop,
       accessToken: token.accessToken,
@@ -395,6 +396,7 @@ app.get('/api/auth/callback', async (req, res) => {
       refreshTokenExpiresAt: token.refreshTokenExpiresAt,
       plan: activeSub.plan,
       subscriptionId: activeSub.subscriptionId,
+      currencyCode: shopMeta.currencyCode,
       updatedAt: new Date().toISOString(),
     });
     res.redirect(`/?shop=${encodeURIComponent(shop)}`);
@@ -720,14 +722,22 @@ app.post('/api/billing/subscribe', async (req, res) => {
       res.json({
         demo: true,
         plan: tier,
+        interval,
         confirmationUrl: null,
-        message: `Switched interactive demo to ${PLAN_LIMITS[tier].name}.`,
       });
       return;
     }
     const token = await getValidAccessToken(store, auth.shop, auth.sessionToken);
-    const returnUrl = `${resolveHost(req)}/?shop=${encodeURIComponent(auth.shop)}&billing=confirmed`;
-    const isTest = process.env.SHOPIFY_BILLING_TEST !== 'false';
+    const shopMeta = await fetchShopMeta(auth.shop, token).catch(() => ({
+      currencyCode: 'USD',
+      partnerDevelopment: false,
+    }));
+    const apiKey = process.env.SHOPIFY_API_KEY?.trim() ?? '';
+    const shopHandle = auth.shop.replace(/\.myshopify\.com$/i, '');
+    const returnUrl = apiKey
+      ? `https://admin.shopify.com/store/${encodeURIComponent(shopHandle)}/apps/${encodeURIComponent(apiKey)}?billing=confirmed`
+      : `${resolveHost(req)}/?shop=${encodeURIComponent(auth.shop)}&billing=confirmed`;
+    const isTest = process.env.SHOPIFY_BILLING_TEST !== 'false' || shopMeta.partnerDevelopment;
     const sub = await createShopifySubscription(auth.shop, token, tier, interval, returnUrl, isTest);
     res.json(sub);
   } catch (err) {
@@ -769,7 +779,7 @@ app.post('/api/billing/sync', async (req, res) => {
 // ── External Cloud Scheduler Tick (isolated per-store) ────────────────────────
 
 app.post('/api/cron/tick', async (req, res) => {
-  if (!(await isAuthorizedCronRequest(req))) {
+  if (!(await isAuthorizedGoogleOidc(req))) {
     res.status(401).json({ error: 'Unauthorized cron caller' });
     return;
   }

@@ -28,6 +28,7 @@ export interface CatalogVariant {
   vendor: string;
   productType: string;
   tags: string[];
+  collections: string[];
   variantId: string;
   variantTitle: string;
   sku: string;

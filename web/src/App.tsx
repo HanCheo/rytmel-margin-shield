@@ -2,10 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MarketsPanel } from './components/MarketsPanel';
 import {
   PolarisCheckbox,
+  PolarisCombobox,
   PolarisModal,
+  PolarisMultiCombobox,
   PolarisNumberField,
   PolarisSearchField,
-  PolarisSelect,
   ProductThumbnail,
 } from './components/PolarisPrimitives';
 import { RulesPanel } from './components/RulesPanel';
@@ -167,6 +168,7 @@ export function App() {
   const [statusFilter, setStatusFilter] = useState<'all' | MarginStatus | 'omnibus'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [vendorFilter, setVendorFilter] = useState('');
+  const [collectionFilters, setCollectionFilters] = useState<string[]>([]);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(
     () =>
       new Set(
@@ -414,33 +416,68 @@ export function App() {
     [lang, vendors],
   );
 
+  const collectionOptions = useMemo(() => {
+    if (!audit) return [];
+    const set = new Set<string>();
+    for (const e of audit.evaluations) {
+      for (const col of e.variant.collections ?? []) {
+        const trimmed = col.trim();
+        if (trimmed) set.add(trimmed);
+      }
+    }
+    return Array.from(set)
+      .sort((a, b) => a.localeCompare(b))
+      .map((c) => ({ value: c, label: c }));
+  }, [audit]);
+
   const scopedEvaluations = useMemo(() => {
     if (!audit) return [];
     const q = searchQuery.trim().toLowerCase();
+    const selectedCollectionSet =
+      collectionFilters.length > 0 ? new Set(collectionFilters) : null;
     return audit.evaluations.filter((e) => {
       if (vendorFilter && e.variant.vendor.trim() !== vendorFilter) return false;
+      if (selectedCollectionSet) {
+        const cols = e.variant.collections ?? [];
+        if (!cols.some((c) => selectedCollectionSet.has(c))) return false;
+      }
       if (q) {
         const haystack =
-          `${e.variant.sku} ${e.variant.productTitle} ${e.variant.vendor} ${e.variant.productType}`.toLowerCase();
+          `${e.variant.sku} ${e.variant.productTitle} ${e.variant.vendor} ${e.variant.productType} ${(e.variant.collections ?? []).join(' ')}`.toLowerCase();
         if (!haystack.includes(q)) return false;
       }
       return true;
     });
-  }, [audit, searchQuery, vendorFilter]);
+  }, [audit, searchQuery, vendorFilter, collectionFilters]);
 
-  const scopedCounts = useMemo(() => {
-    let loss = 0;
-    let below = 0;
-    let healthy = 0;
-    let omnibus = 0;
+  const scopedSummary = useMemo(() => {
+    let lossSkus = 0;
+    let belowFloorSkus = 0;
+    let healthySkus = 0;
+    let mathImpossibleSkus = 0;
+    let omnibusViolations = 0;
+    let monthlyBleed = 0;
+    let protectedMonthlyProfit = 0;
     for (const e of scopedEvaluations) {
-      if (e.status === 'loss') loss++;
-      else if (e.status === 'below_floor') below++;
-      else healthy++;
-      if (e.omnibusViolation) omnibus++;
+      if (e.status === 'loss') lossSkus++;
+      else if (e.status === 'below_floor') belowFloorSkus++;
+      else healthySkus++;
+      if (e.mathImpossible) mathImpossibleSkus++;
+      if (e.omnibusViolation) omnibusViolations++;
+      monthlyBleed += e.monthlyBleed;
+      protectedMonthlyProfit += e.projectedMonthlyProfitGain;
     }
-    return { all: scopedEvaluations.length, loss, below, healthy, omnibus };
-  }, [scopedEvaluations]);
+    return {
+      all: scopedEvaluations.length,
+      lossSkus,
+      belowFloorSkus,
+      healthySkus,
+      mathImpossibleSkus,
+      omnibusViolations,
+      monthlyBleed: roundCurrency(monthlyBleed, shopDecimals),
+      protectedMonthlyProfit: roundCurrency(protectedMonthlyProfit, shopDecimals),
+    };
+  }, [scopedEvaluations, shopDecimals]);
 
   const filteredEvaluations = useMemo(() => {
     const list =
@@ -504,7 +541,7 @@ export function App() {
         omnibusClamped: boolean;
       }
     > = [];
-    for (const e of audit.evaluations) {
+    for (const e of scopedEvaluations) {
       if (!selectedIds.has(e.variant.variantId)) continue;
       const metrics = computeEffectiveMetrics(e);
       const isClamped = e.omnibusViolation && clampOmnibusIds.has(e.variant.variantId);
@@ -543,7 +580,7 @@ export function App() {
       });
     }
     return items;
-  }, [audit, selectedIds, clampOmnibusIds, computeEffectiveMetrics, shopDecimals]);
+  }, [audit, scopedEvaluations, selectedIds, clampOmnibusIds, computeEffectiveMetrics, shopDecimals]);
 
   function handleOverrideChange(variantId: string, rawValue: string) {
     setPriceDrafts((prev) => ({ ...prev, [variantId]: rawValue }));
@@ -604,10 +641,10 @@ export function App() {
 
   const omnibusViolatorIds = useMemo(
     () =>
-      (audit?.evaluations ?? [])
+      scopedEvaluations
         .filter((e) => e.omnibusViolation)
         .map((e) => e.variant.variantId),
-    [audit],
+    [scopedEvaluations],
   );
   const allOmnibusClamped =
     omnibusViolatorIds.length > 0 &&
@@ -617,7 +654,7 @@ export function App() {
     if (omnibusViolatorIds.length === 0) return;
     if (allOmnibusClamped) {
       const omnibusOnlyIds = new Set(
-        (audit?.evaluations ?? [])
+        scopedEvaluations
           .filter(
             (e) =>
               e.omnibusViolation &&
@@ -778,6 +815,7 @@ export function App() {
     setClampOmnibusIds(new Set());
     setSearchQuery('');
     setVendorFilter('');
+    setCollectionFilters([]);
     setStatusFilter('all');
     setShock(INITIAL_SHOCK);
     void loadAll(INITIAL_SHOCK, true);
@@ -911,59 +949,59 @@ export function App() {
 
         {tab === 'audit' && (
           <div className="page-stack">
-            <s-section padding="none">
+            <s-section padding="none" accessibilityLabel={t(lang, 'aria_kpi_summary')}>
               <div className="kpi-bar">
                 <div className="kpi-metric">
                   <span className="kpi-metric-label">{t(lang, 'kpi_loss')}</span>
                   <span className="kpi-metric-value tone-critical">
-                    {audit ? audit.summary.lossSkus : '—'}
+                    {audit ? scopedSummary.lossSkus : '—'}
                   </span>
-                  {audit && audit.summary.mathImpossibleSkus > 0 && (
+                  {audit && scopedSummary.mathImpossibleSkus > 0 && (
                     <span className="kpi-metric-sub">
-                      {t(lang, 'kpi_impossible_sub', { count: audit.summary.mathImpossibleSkus })}
+                      {t(lang, 'kpi_impossible_sub', { count: scopedSummary.mathImpossibleSkus })}
                     </span>
                   )}
                 </div>
                 <div className="kpi-metric">
                   <span className="kpi-metric-label">{t(lang, 'kpi_below')}</span>
                   <span className="kpi-metric-value tone-warning">
-                    {audit ? audit.summary.belowFloorSkus : '—'}
+                    {audit ? scopedSummary.belowFloorSkus : '—'}
                   </span>
                 </div>
                 <div className="kpi-metric">
                   <span className="kpi-metric-label">{t(lang, 'kpi_healthy')}</span>
                   <span className="kpi-metric-value tone-success">
-                    {audit ? audit.summary.healthySkus : '—'}
+                    {audit ? scopedSummary.healthySkus : '—'}
                   </span>
                 </div>
                 <div className="kpi-metric">
                   <span className="kpi-metric-label">{t(lang, 'kpi_omnibus')}</span>
                   <span
                     className={`kpi-metric-value ${
-                      audit && audit.summary.omnibusViolations > 0 ? 'tone-warning' : 'tone-success'
+                      audit && scopedSummary.omnibusViolations > 0 ? 'tone-warning' : 'tone-success'
                     }`}
                   >
-                    {audit ? audit.summary.omnibusViolations : '—'}
+                    {audit ? scopedSummary.omnibusViolations : '—'}
                   </span>
                 </div>
                 <div className="kpi-metric">
                   <span className="kpi-metric-label">{t(lang, 'kpi_bleed')}</span>
                   <span className="kpi-metric-value tone-critical">
-                    {audit ? `${fmtWhole(audit.summary.monthlyBleed)}${t(lang, 'per_mo_suffix')}` : '—'}
+                    {audit ? `${fmtWhole(scopedSummary.monthlyBleed)}${t(lang, 'per_mo_suffix')}` : '—'}
                   </span>
                 </div>
                 <div className="kpi-metric">
                   <span className="kpi-metric-label">{t(lang, 'kpi_protected')}</span>
                   <span className="kpi-metric-value tone-success">
                     {audit
-                      ? `+${fmtWhole(audit.summary.protectedMonthlyProfit)}${t(lang, 'per_mo_suffix')}`
+                      ? `+${fmtWhole(scopedSummary.protectedMonthlyProfit)}${t(lang, 'per_mo_suffix')}`
                       : '—'}
                   </span>
                 </div>
               </div>
             </s-section>
 
-            <s-section padding="base">
+            <s-section padding="base" accessibilityLabel={t(lang, 'aria_shock_simulator')}>
               <div className="sim-panel-inner">
                 <div className="sim-presets-row" role="group" aria-label={t(lang, 'presets_label')}>
                   <span className="sim-presets-label">{t(lang, 'presets_label')}</span>
@@ -1040,7 +1078,7 @@ export function App() {
               </div>
             </s-section>
 
-            <s-section padding="none">
+            <s-section padding="none" accessibilityLabel={t(lang, 'aria_audit_queue')}>
               <s-table loading={!audit || undefined}>
                 <div slot="filters" className="table-filters-bar">
                   <div className="table-filters-top">
@@ -1051,46 +1089,91 @@ export function App() {
                       value={searchQuery}
                       onChange={setSearchQuery}
                     />
-                    <PolarisSelect
+                    <PolarisCombobox
                       id="audit-vendor"
                       label={t(lang, 'aria_filter_vendor')}
                       labelAccessibilityVisibility="exclusive"
                       value={vendorFilter}
                       options={vendorOptions}
+                      placeholder={t(lang, 'ph_search_vendor')}
+                      emptyText={t(lang, 'combobox_no_matches')}
                       onChange={setVendorFilter}
                     />
+                    <PolarisMultiCombobox
+                      id="audit-collections"
+                      label={t(lang, 'aria_filter_collections')}
+                      labelAccessibilityVisibility="exclusive"
+                      values={collectionFilters}
+                      options={collectionOptions}
+                      placeholder={t(lang, 'ph_search_collections')}
+                      emptyText={t(lang, 'combobox_no_matches')}
+                      selectedCountLabel={t(lang, 'aria_selected_count', {
+                        count: collectionFilters.length,
+                      })}
+                      onChange={setCollectionFilters}
+                    />
                   </div>
+                  {collectionFilters.length > 0 && (
+                    <div
+                      className="polaris-combobox-chips"
+                      role="list"
+                      aria-label={t(lang, 'aria_filter_collections')}
+                    >
+                      {collectionFilters.map((col) => (
+                        <span key={col} className="polaris-chip" role="listitem">
+                          <span>{col}</span>
+                          <button
+                            type="button"
+                            className="polaris-chip-remove"
+                            aria-label={t(lang, 'aria_remove_collection', { name: col })}
+                            onClick={() =>
+                              setCollectionFilters((prev) => prev.filter((c) => c !== col))
+                            }
+                          >
+                            ×
+                          </button>
+                        </span>
+                      ))}
+                      <button
+                        type="button"
+                        className="polaris-chip-clear"
+                        onClick={() => setCollectionFilters([])}
+                      >
+                        {t(lang, 'btn_clear_collections')}
+                      </button>
+                    </div>
+                  )}
                   <div className="table-filters-bottom">
                     <div className="filter-pills-row">
                       <s-button
                         variant={statusFilter === 'all' ? 'primary' : 'secondary'}
                         onClick={() => setStatusFilter('all')}
                       >
-                        {t(lang, 'pill_all', { count: scopedCounts.all })}
+                        {t(lang, 'pill_all', { count: scopedSummary.all })}
                       </s-button>
                       <s-button
                         variant={statusFilter === 'loss' ? 'primary' : 'secondary'}
                         onClick={() => setStatusFilter('loss')}
                       >
-                        {t(lang, 'pill_loss', { count: scopedCounts.loss })}
+                        {t(lang, 'pill_loss', { count: scopedSummary.lossSkus })}
                       </s-button>
                       <s-button
                         variant={statusFilter === 'below_floor' ? 'primary' : 'secondary'}
                         onClick={() => setStatusFilter('below_floor')}
                       >
-                        {t(lang, 'pill_below', { count: scopedCounts.below })}
+                        {t(lang, 'pill_below', { count: scopedSummary.belowFloorSkus })}
                       </s-button>
                       <s-button
                         variant={statusFilter === 'omnibus' ? 'primary' : 'secondary'}
                         onClick={() => setStatusFilter('omnibus')}
                       >
-                        {t(lang, 'pill_omnibus', { count: scopedCounts.omnibus })}
+                        {t(lang, 'pill_omnibus', { count: scopedSummary.omnibusViolations })}
                       </s-button>
                       <s-button
                         variant={statusFilter === 'healthy' ? 'primary' : 'secondary'}
                         onClick={() => setStatusFilter('healthy')}
                       >
-                        {t(lang, 'pill_healthy', { count: scopedCounts.healthy })}
+                        {t(lang, 'pill_healthy', { count: scopedSummary.healthySkus })}
                       </s-button>
                     </div>
                     <div className="filter-actions-row">
@@ -1099,7 +1182,7 @@ export function App() {
                         disabled={visibleActionableIds.length === 0 || undefined}
                         onClick={() => setSelectedIds(new Set(visibleActionableIds))}
                       >
-                        {searchQuery || vendorFilter || statusFilter !== 'all'
+                        {searchQuery || vendorFilter || collectionFilters.length > 0 || statusFilter !== 'all'
                           ? t(lang, 'btn_select_filtered', { count: visibleActionableIds.length })
                           : t(lang, 'btn_select_all', { count: visibleActionableIds.length })}
                       </s-button>
@@ -1436,7 +1519,7 @@ export function App() {
         )}
 
         {tab === 'history' && (
-          <s-section padding="none">
+          <s-section padding="none" accessibilityLabel={t(lang, 'aria_history_list')}>
             {jobs.length === 0 ? (
               <div className="empty-cell-msg">{t(lang, 'history_empty')}</div>
             ) : (
@@ -1553,7 +1636,7 @@ export function App() {
 
         {tab === 'billing' && (
           <div className="page-stack">
-            <s-section padding="base">
+            <s-section padding="base" accessibilityLabel={t(lang, 'aria_billing_toolbar')}>
               <div className="billing-toolbar">
                 <div>
                   <s-text color="subdued">

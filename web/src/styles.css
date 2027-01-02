@@ -205,11 +205,266 @@ body {
   min-height: 92px;
 }
 
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 .table-filters-top {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 210px;
+  grid-template-columns: minmax(0, 1fr) 210px 250px;
   gap: 8px;
   align-items: center;
+}
+
+/* Searchable Polaris 2.0 Combobox & multi-select chips */
+.polaris-combobox {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  width: 100%;
+}
+
+.polaris-field-label {
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 450;
+  color: #303030;
+}
+
+.polaris-combobox-control {
+  display: flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 0 4px 0 10px;
+  border-radius: 8px;
+  border: 1px solid #8a8a8a;
+  background: #ffffff;
+  color: #303030;
+  gap: 4px;
+  transition: border-color 120ms ease, box-shadow 120ms ease;
+}
+
+.polaris-combobox-control:hover:not(.is-disabled) {
+  border-color: #616161;
+  background: #fafafa;
+}
+
+.polaris-combobox-control:focus-within,
+.polaris-combobox-control.is-open {
+  border-color: #303030;
+  box-shadow: 0 0 0 1px #303030;
+  background: #ffffff;
+}
+
+.polaris-combobox-control.is-disabled {
+  background: #f1f1f1;
+  border-color: #d4d4d4;
+  color: #8a8a8a;
+}
+
+.polaris-combobox-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: 100%;
+  height: 30px;
+  border: 0;
+  outline: none;
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+  line-height: 20px;
+  color: #303030;
+  padding: 0;
+}
+
+.polaris-combobox-input::placeholder {
+  color: #616161;
+}
+
+.polaris-combobox-count {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #303030;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.polaris-combobox-toggle {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #616161;
+  cursor: pointer;
+  padding: 0;
+}
+
+.polaris-combobox-toggle:hover:not(:disabled) {
+  background: #f1f1f1;
+  color: #303030;
+}
+
+.polaris-combobox-chevron {
+  transition: transform 120ms ease;
+}
+
+.polaris-combobox-chevron.is-open {
+  transform: rotate(180deg);
+}
+
+.polaris-combobox-menu {
+  z-index: 120;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  overflow-y: auto;
+  border-radius: 10px;
+  border: 1px solid #d4d4d4;
+  background: #ffffff;
+  box-shadow: 0 8px 20px rgba(26, 26, 26, 0.14);
+}
+
+.polaris-combobox-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 6px;
+  font-size: 13px;
+  line-height: 18px;
+  color: #303030;
+  cursor: pointer;
+  user-select: none;
+}
+
+.polaris-combobox-option.is-active,
+.polaris-combobox-option:hover {
+  background: #f1f1f1;
+}
+
+.polaris-combobox-option.is-selected {
+  font-weight: 600;
+}
+
+.polaris-combobox-opt-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.polaris-combobox-tick {
+  flex: 0 0 auto;
+  color: #303030;
+}
+
+.polaris-combobox-checkbox {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  border: 1px solid #8a8a8a;
+  background: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+}
+
+.polaris-combobox-checkbox.is-checked {
+  border-color: #303030;
+  background: #303030;
+}
+
+.polaris-combobox-empty {
+  padding: 10px;
+  font-size: 12px;
+  color: #616161;
+  text-align: center;
+}
+
+.polaris-combobox-chips {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.polaris-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 4px 0 8px;
+  border-radius: 8px;
+  background: #f1f1f1;
+  border: 1px solid #d4d4d4;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+  color: #303030;
+}
+
+.polaris-chip-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #616161;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0;
+}
+
+.polaris-chip-remove:hover {
+  background: #e3e3e3;
+  color: #303030;
+}
+
+.polaris-chip-clear {
+  border: 0;
+  background: transparent;
+  color: #616161;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  padding: 2px 6px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.polaris-chip-clear:hover {
+  background: #f1f1f1;
+  color: #303030;
 }
 
 .table-filters-bottom {
@@ -244,15 +499,13 @@ body {
 }
 
 .sku-thumb-box {
-  width: 36px;
-  height: 36px;
-  flex: 0 0 36px;
-  border-radius: 8px;
-  overflow: hidden;
+  width: 40px;
+  height: 40px;
+  flex: 0 0 40px;
+  line-height: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: #f1f2f4;
 }
 
 .sku-identity {
@@ -392,8 +645,8 @@ body {
 }
 
 .skel-thumb {
-  width: 36px;
-  height: 36px;
+  width: 40px;
+  height: 40px;
   border-radius: 8px;
   flex-shrink: 0;
 }
@@ -604,7 +857,7 @@ body {
   flex-direction: column;
   height: 100%;
   padding: 18px;
-  border-radius: 12px;
+  border-radius: 20px;
   border: 1px solid #e3e3e3;
   background: #ffffff;
 }
@@ -744,6 +997,15 @@ body {
   }
   .form-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 960px) {
+  .table-filters-top {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .table-filters-top > :first-child {
+    grid-column: 1 / -1;
   }
 }
 

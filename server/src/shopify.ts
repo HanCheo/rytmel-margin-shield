@@ -399,6 +399,7 @@ interface RawVariantNode {
   sku: string | null;
   price: string;
   compareAtPrice: string | null;
+  image?: { url?: string | null } | null;
   inventoryItem: {
     id: string;
     unitCost: { amount: string; currencyCode?: string | null } | null;
@@ -412,6 +413,7 @@ interface RawProductNode {
   vendor: string;
   productType: string;
   tags: string[];
+  featuredMedia?: { preview?: { image?: { url?: string | null } | null } | null } | null;
   variants: {
     pageInfo: { hasNextPage: boolean; endCursor: string | null };
     nodes: RawVariantNode[];
@@ -436,6 +438,7 @@ function mapVariantNode(product: RawProductNode, v: RawVariantNode): CatalogVari
     unitCostCurrency: v.inventoryItem?.unitCost?.currencyCode
       ? v.inventoryItem.unitCost.currencyCode.toUpperCase()
       : null,
+    imageUrl: v.image?.url ?? product.featuredMedia?.preview?.image?.url ?? null,
   };
 }
 
@@ -476,10 +479,12 @@ export async function fetchShopifyCatalog(
         pageInfo { hasNextPage endCursor }
         nodes {
           id title handle vendor productType tags
+          featuredMedia { preview { image { url(transform: { maxWidth: 96, maxHeight: 96 }) } } }
           variants(first: 100) {
             pageInfo { hasNextPage endCursor }
             nodes {
               id title sku price compareAtPrice
+              image { url(transform: { maxWidth: 96, maxHeight: 96 }) }
               inventoryItem { id unitCost { amount currencyCode } }
             }
           }
@@ -495,6 +500,7 @@ export async function fetchShopifyCatalog(
           pageInfo { hasNextPage endCursor }
           nodes {
             id title sku price compareAtPrice
+            image { url(transform: { maxWidth: 96, maxHeight: 96 }) }
             inventoryItem { id unitCost { amount currencyCode } }
           }
         }
@@ -574,6 +580,7 @@ export async function fetchShopifyVariantsByIds(
           sku
           price
           compareAtPrice
+          image { url(transform: { maxWidth: 96, maxHeight: 96 }) }
           inventoryItem {
             id
             unitCost { amount currencyCode }
@@ -585,6 +592,7 @@ export async function fetchShopifyVariantsByIds(
             vendor
             productType
             tags
+            featuredMedia { preview { image { url(transform: { maxWidth: 96, maxHeight: 96 }) } } }
           }
         }
       }
@@ -599,6 +607,7 @@ export async function fetchShopifyVariantsByIds(
       vendor: string;
       productType: string;
       tags: string[];
+      featuredMedia?: { preview?: { image?: { url?: string | null } | null } | null } | null;
     } | null;
   };
 
@@ -626,6 +635,7 @@ export async function fetchShopifyVariantsByIds(
         unitCostCurrency: node.inventoryItem?.unitCost?.currencyCode
           ? node.inventoryItem.unitCost.currencyCode.toUpperCase()
           : null,
+        imageUrl: node.image?.url ?? node.product.featuredMedia?.preview?.image?.url ?? null,
       });
     }
   }

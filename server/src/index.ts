@@ -100,9 +100,10 @@ app.use((req, res, next) => {
     [
       "default-src 'self'",
       "script-src 'self' https://cdn.shopify.com",
-      "style-src 'self' 'unsafe-inline'",
+      "style-src 'self' 'unsafe-inline' https://cdn.shopify.com",
+      "font-src 'self' https://cdn.shopify.com data:",
       "img-src 'self' data: https:",
-      "connect-src 'self' https://api.frankfurter.dev https://*.myshopify.com",
+      "connect-src 'self' https://api.frankfurter.dev https://*.myshopify.com https://cdn.shopify.com",
       `frame-ancestors ${frameAncestors}`,
     ].join('; ') + ';',
   );
@@ -933,10 +934,16 @@ if (fs.existsSync(webDistDir)) {
     const apiKey = process.env.SHOPIFY_API_KEY?.trim() ?? '';
     let html = fs.readFileSync(indexPath, 'utf8');
     if (apiKey) {
-      html = html.replace(
-        '</head>',
-        `  <meta name="shopify-api-key" content="${escapeHtmlAttr(apiKey)}" />\n  </head>`,
-      );
+      const embeddedHeadTags = [
+        `<meta name="shopify-api-key" content="${escapeHtmlAttr(apiKey)}" />`,
+        `<script src="https://cdn.shopify.com/shopifycloud/app-bridge.js"></script>`,
+      ].join('\n    ');
+      const polarisTag = '<script src="https://cdn.shopify.com/shopifycloud/polaris-2.js"></script>';
+      if (html.includes(polarisTag)) {
+        html = html.replace(polarisTag, `${embeddedHeadTags}\n    ${polarisTag}`);
+      } else {
+        html = html.replace('</head>', `    ${embeddedHeadTags}\n  </head>`);
+      }
     }
     res.type('html').send(html);
   });

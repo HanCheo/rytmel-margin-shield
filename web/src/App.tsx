@@ -1,18 +1,13 @@
-import {
-  AlertTriangle,
-  ArrowLeft,
-  CheckCircle2,
-  CreditCard,
-  FileSpreadsheet,
-  Globe,
-  History,
-  RefreshCw,
-  RotateCcw,
-  ShieldAlert,
-  SlidersHorizontal,
-} from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MarketsPanel } from './components/MarketsPanel';
+import {
+  PolarisCheckbox,
+  PolarisModal,
+  PolarisNumberField,
+  PolarisSearchField,
+  PolarisSelect,
+  ProductThumbnail,
+} from './components/PolarisPrimitives';
 import { RulesPanel } from './components/RulesPanel';
 import { SupplierCsvPanel } from './components/SupplierCsvPanel';
 import {
@@ -21,6 +16,7 @@ import {
   fetchAudit,
   fetchJobs,
   fetchPlans,
+  getInitialStaticDemoBootstrap,
   IS_STATIC_DEMO,
   previewSupplierCsv,
   resetDemoState,
@@ -62,12 +58,16 @@ import type {
 
 type TabKey = 'audit' | 'rules' | 'supplier' | 'markets' | 'history' | 'billing';
 
+const INITIAL_SHOCK: ShockParams = {
+  costChangePct: 0,
+  extraDutyPct: 0,
+  fxShockPct: 0,
+  extraFreightFixed: 0,
+  fxBufferPct: 0,
+};
+
 const SHOCK_PRESETS: Array<{ id: string; labelKey: I18nKey; shock: ShockParams }> = [
-  {
-    id: 'baseline',
-    labelKey: 'preset_baseline',
-    shock: { costChangePct: 0, extraDutyPct: 0, fxShockPct: 0, extraFreightFixed: 0, fxBufferPct: 0 },
-  },
+  { id: 'baseline', labelKey: 'preset_baseline', shock: INITIAL_SHOCK },
   {
     id: 'china_tariff',
     labelKey: 'preset_china',
@@ -84,6 +84,26 @@ const SHOCK_PRESETS: Array<{ id: string; labelKey: I18nKey; shock: ShockParams }
     shock: { costChangePct: 12, extraDutyPct: 0, fxShockPct: 0, extraFreightFixed: 4, fxBufferPct: 0 },
   },
 ];
+
+const NAV_TABS: Array<{ key: TabKey; labelKey: I18nKey }> = [
+  { key: 'audit', labelKey: 'tab_audit' },
+  { key: 'rules', labelKey: 'tab_rules' },
+  { key: 'supplier', labelKey: 'tab_supplier' },
+  { key: 'markets', labelKey: 'tab_markets' },
+  { key: 'history', labelKey: 'tab_history' },
+  { key: 'billing', labelKey: 'tab_billing' },
+];
+
+const SKELETON_ROWS = [0, 1, 2, 3, 4, 5];
+
+function detectEmbeddedAdmin(): boolean {
+  if (IS_STATIC_DEMO || typeof window === 'undefined') return false;
+  try {
+    return Boolean(window.shopify?.idToken) || window.top !== window.self;
+  } catch {
+    return true;
+  }
+}
 
 function getInitialTab(): TabKey {
   const param = new URLSearchParams(window.location.search).get('tab');
@@ -110,11 +130,16 @@ function sameShock(a: ShockParams, b: ShockParams): boolean {
   );
 }
 
-
 function statusText(lang: Lang, status: MarginStatus): string {
   if (status === 'loss') return t(lang, 'status_loss');
   if (status === 'below_floor') return t(lang, 'status_below_floor');
   return t(lang, 'status_healthy');
+}
+
+function statusTone(status: MarginStatus): 'critical' | 'warning' | 'success' {
+  if (status === 'loss') return 'critical';
+  if (status === 'below_floor') return 'warning';
+  return 'success';
 }
 
 function jobStatusText(lang: Lang, status: RepriceJob['status']): string {
@@ -123,23 +148,33 @@ function jobStatusText(lang: Lang, status: RepriceJob['status']): string {
   return t(lang, 'status_reverted');
 }
 
+function jobStatusTone(status: RepriceJob['status']): 'success' | 'warning' | 'neutral' {
+  if (status === 'applied') return 'success';
+  if (status === 'partial') return 'warning';
+  return 'neutral';
+}
+
 export function App() {
+  const isEmbedded = useMemo(detectEmbeddedAdmin, []);
+  const initialDemo = useMemo(() => getInitialStaticDemoBootstrap(INITIAL_SHOCK), []);
+
   const [lang, setLang] = useState<Lang>(detectInitialLang);
   const [tab, setTab] = useState<TabKey>(getInitialTab);
-  const [audit, setAudit] = useState<AuditResponse | null>(null);
-  const [jobs, setJobs] = useState<RepriceJob[]>([]);
-  const [plans, setPlans] = useState<PlanLimits[]>([]);
-  const [shock, setShock] = useState<ShockParams>({
-    costChangePct: 0,
-    extraDutyPct: 0,
-    fxShockPct: 0,
-    extraFreightFixed: 0,
-    fxBufferPct: 0,
-  });
+  const [audit, setAudit] = useState<AuditResponse | null>(() => initialDemo?.audit ?? null);
+  const [jobs, setJobs] = useState<RepriceJob[]>(() => initialDemo?.jobs ?? []);
+  const [plans, setPlans] = useState<PlanLimits[]>(() => initialDemo?.plans ?? []);
+  const [shock, setShock] = useState<ShockParams>(INITIAL_SHOCK);
   const [statusFilter, setStatusFilter] = useState<'all' | MarginStatus | 'omnibus'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [vendorFilter, setVendorFilter] = useState('');
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(
+    () =>
+      new Set(
+        (initialDemo?.audit.evaluations ?? [])
+          .filter((e) => e.recommendedPrice !== null)
+          .map((e) => e.variant.variantId),
+      ),
+  );
   const [clampOmnibusIds, setClampOmnibusIds] = useState<Set<string>>(new Set());
   const [priceOverrides, setPriceOverrides] = useState<Record<string, number>>({});
   const [priceDrafts, setPriceDrafts] = useState<Record<string, string>>({});
@@ -148,6 +183,20 @@ export function App() {
   const [billingInterval, setBillingInterval] = useState<BillingInterval>('EVERY_30_DAYS');
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ kind: 'good' | 'loss'; text: string } | null>(null);
+
+  const showNotice = useCallback((kind: 'good' | 'loss', text: string) => {
+    if (typeof window !== 'undefined' && window.shopify?.toast?.show) {
+      window.shopify.toast.show(text, { isError: kind === 'loss', duration: 5000 });
+      return;
+    }
+    setNotice({ kind, text });
+  }, []);
+
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(null), 6000);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
 
   const shopCurrency = (audit?.fx.base || 'USD').toUpperCase();
   const shopDecimals = currencyDecimals(shopCurrency);
@@ -160,10 +209,22 @@ export function App() {
     [shopCurrency],
   );
 
-  const selectionInitializedRef = useRef(false);
+  const selectionInitializedRef = useRef(Boolean(initialDemo));
   const auditReqSeqRef = useRef(0);
   const langRef = useRef(lang);
   langRef.current = lang;
+  const [pinnedOrder, setPinnedOrder] = useState<string[] | null>(() =>
+    initialDemo
+      ? [...initialDemo.audit.evaluations]
+          .sort(
+            (a, b) =>
+              b.monthlyBleed - a.monthlyBleed ||
+              b.omnibusExcessDelta - a.omnibusExcessDelta ||
+              a.netMarginPct - b.netMarginPct,
+          )
+          .map((e) => e.variant.variantId)
+      : null,
+  );
 
   const reconcileSelection = useCallback(
     (evaluations: MarginEvaluation[], seedViolators: boolean) => {
@@ -188,9 +249,9 @@ export function App() {
   );
 
   const loadAll = useCallback(
-    async (nextShock: ShockParams, seedViolators = false) => {
+    async (nextShock: ShockParams, seedViolators = false, silent = false) => {
       const seq = ++auditReqSeqRef.current;
-      setBusy(true);
+      if (!silent) setBusy(true);
       try {
         const [auditData, jobsData, plansData] = await Promise.all([
           fetchAudit(nextShock),
@@ -198,21 +259,24 @@ export function App() {
           fetchPlans(),
         ]);
         if (seq !== auditReqSeqRef.current) return;
+        if (!silent) {
+          setPinnedOrder(null);
+        }
         setAudit(auditData);
         setJobs(jobsData);
         setPlans(plansData);
         reconcileSelection(auditData.evaluations, seedViolators);
       } catch (err) {
         if (seq !== auditReqSeqRef.current) return;
-        setNotice({
-          kind: 'loss',
-          text: err instanceof Error ? err.message : t(langRef.current, 'err_load_audit'),
-        });
+        showNotice(
+          'loss',
+          err instanceof Error ? err.message : t(langRef.current, 'err_load_audit'),
+        );
       } finally {
-        if (seq === auditReqSeqRef.current) setBusy(false);
+        if (!silent && seq === auditReqSeqRef.current) setBusy(false);
       }
     },
-    [reconcileSelection],
+    [reconcileSelection, showNotice],
   );
 
   const loadAuditOnly = useCallback(
@@ -222,19 +286,20 @@ export function App() {
       try {
         const auditData = await fetchAudit(nextShock);
         if (seq !== auditReqSeqRef.current) return;
+        setPinnedOrder(null);
         setAudit(auditData);
         reconcileSelection(auditData.evaluations, false);
       } catch (err) {
         if (seq !== auditReqSeqRef.current) return;
-        setNotice({
-          kind: 'loss',
-          text: err instanceof Error ? err.message : t(langRef.current, 'err_load_audit'),
-        });
+        showNotice(
+          'loss',
+          err instanceof Error ? err.message : t(langRef.current, 'err_load_audit'),
+        );
       } finally {
         if (seq === auditReqSeqRef.current) setBusy(false);
       }
     },
-    [reconcileSelection],
+    [reconcileSelection, showNotice],
   );
 
   useEffect(() => {
@@ -254,21 +319,21 @@ export function App() {
             url.searchParams.delete('billing');
             window.history.replaceState(null, '', url.toString());
             const synced = await syncBilling();
-            setNotice({
-              kind: 'good',
-              text: t(detectInitialLang(), 'notice_billing_synced', {
+            showNotice(
+              'good',
+              t(detectInitialLang(), 'notice_billing_synced', {
                 plan: synced.limits.name,
               }),
-            });
+            );
           }
         } catch (err) {
-          setNotice({
-            kind: 'loss',
-            text: err instanceof Error ? err.message : t(langRef.current, 'err_sync_billing'),
-          });
+          showNotice(
+            'loss',
+            err instanceof Error ? err.message : t(langRef.current, 'err_sync_billing'),
+          );
         }
       }
-      await loadAll(shock, true);
+      await loadAll(INITIAL_SHOCK, !initialDemo, Boolean(initialDemo));
     }
     void init();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -312,9 +377,7 @@ export function App() {
       }
 
       const nextNetRev = effectivePrice * (1 - feePct / 100) - feeFixed;
-      const effectiveMarginPct = roundMoney(
-        ((nextNetRev - ev.landedCost) / effectivePrice) * 100,
-      );
+      const effectiveMarginPct = roundMoney(((nextNetRev - ev.landedCost) / effectivePrice) * 100);
       const effectiveDelta = roundCurrency(effectivePrice - ev.variant.price, shopDecimals);
       const belowFloor = effectiveMarginPct + 0.005 < ev.targetFloorPct;
       const currentUnitProfit = ev.netRevenue - ev.landedCost;
@@ -343,13 +406,22 @@ export function App() {
     ).sort((a, b) => a.localeCompare(b));
   }, [audit]);
 
+  const vendorOptions = useMemo(
+    () => [
+      { value: '', label: t(lang, 'all_vendors') },
+      ...vendors.map((v) => ({ value: v, label: v })),
+    ],
+    [lang, vendors],
+  );
+
   const scopedEvaluations = useMemo(() => {
     if (!audit) return [];
     const q = searchQuery.trim().toLowerCase();
     return audit.evaluations.filter((e) => {
       if (vendorFilter && e.variant.vendor.trim() !== vendorFilter) return false;
       if (q) {
-        const haystack = `${e.variant.sku} ${e.variant.productTitle} ${e.variant.vendor} ${e.variant.productType}`.toLowerCase();
+        const haystack =
+          `${e.variant.sku} ${e.variant.productTitle} ${e.variant.vendor} ${e.variant.productType}`.toLowerCase();
         if (!haystack.includes(q)) return false;
       }
       return true;
@@ -377,36 +449,40 @@ export function App() {
         : statusFilter === 'omnibus'
           ? scopedEvaluations.filter((e) => e.omnibusViolation)
           : scopedEvaluations.filter((e) => e.status === statusFilter);
+    if (pinnedOrder) {
+      const rank = new Map(pinnedOrder.map((id, idx) => [id, idx]));
+      return [...list].sort((a, b) => {
+        const ra = rank.get(a.variant.variantId);
+        const rb = rank.get(b.variant.variantId);
+        if (ra !== undefined && rb !== undefined) return ra - rb;
+        if (ra !== undefined) return -1;
+        if (rb !== undefined) return 1;
+        return (
+          b.monthlyBleed - a.monthlyBleed ||
+          b.omnibusExcessDelta - a.omnibusExcessDelta ||
+          a.netMarginPct - b.netMarginPct
+        );
+      });
+    }
     return [...list].sort(
       (a, b) =>
         b.monthlyBleed - a.monthlyBleed ||
         b.omnibusExcessDelta - a.omnibusExcessDelta ||
         a.netMarginPct - b.netMarginPct,
     );
-  }, [scopedEvaluations, statusFilter]);
+  }, [scopedEvaluations, statusFilter, pinnedOrder]);
 
   const visibleActionableIds = useMemo(
     () =>
       filteredEvaluations
-        .filter(
-          (e) =>
-            computeEffectiveMetrics(e).effectivePrice !== null ||
-            (e.omnibusViolation && clampOmnibusIds.has(e.variant.variantId)),
-        )
+        .filter((e) => {
+          const metrics = computeEffectiveMetrics(e);
+          const isClamped = e.omnibusViolation && clampOmnibusIds.has(e.variant.variantId);
+          return metrics.effectivePrice !== null || isClamped;
+        })
         .map((e) => e.variant.variantId),
     [filteredEvaluations, computeEffectiveMetrics, clampOmnibusIds],
   );
-
-  const protectedMonthlyProfitLive = useMemo(() => {
-    if (!audit) return 0;
-    return roundCurrency(
-      audit.evaluations.reduce(
-        (sum, ev) => sum + computeEffectiveMetrics(ev).projectedMonthlyGain,
-        0,
-      ),
-      shopDecimals,
-    );
-  }, [audit, computeEffectiveMetrics, shopDecimals]);
 
   const selectedProposals = useMemo<
     Array<
@@ -419,6 +495,7 @@ export function App() {
     >
   >(() => {
     if (!audit) return [];
+    const tol = shopDecimals === 0 ? 0.5 : 0.005;
     const items: Array<
       RepriceProposalItem & {
         isCustom: boolean;
@@ -433,14 +510,12 @@ export function App() {
       const isClamped = e.omnibusViolation && clampOmnibusIds.has(e.variant.variantId);
       if (metrics.effectivePrice === null && !isClamped) continue;
       const nextPrice = metrics.effectivePrice ?? e.variant.price;
-      const tol = shopDecimals === 0 ? 0.5 : 0.005;
       const rawCompareAt = isClamped
         ? computeOmnibusCompliance(
             e.variant.price,
             e.variant.compareAtPrice,
             e.lowestPrice30d,
             nextPrice,
-            shopDecimals,
           ).omnibusSafeCompareAt
         : e.variant.compareAtPrice;
       const nextCompareAtPrice =
@@ -557,10 +632,7 @@ export function App() {
         for (const id of omnibusOnlyIds) next.delete(id);
         return next;
       });
-      setNotice({
-        kind: 'good',
-        text: t(lang, 'notice_omnibus_cleared'),
-      });
+      showNotice('good', t(lang, 'notice_omnibus_cleared'));
       return;
     }
     setClampOmnibusIds(new Set(omnibusViolatorIds));
@@ -569,16 +641,12 @@ export function App() {
       for (const id of omnibusViolatorIds) next.add(id);
       return next;
     });
-    setNotice({
-      kind: 'good',
-      text: t(lang, 'notice_omnibus_queued', { count: omnibusViolatorIds.length }),
-    });
+    showNotice('good', t(lang, 'notice_omnibus_queued', { count: omnibusViolatorIds.length }));
   }
 
   async function handleConfirmApply() {
     if (selectedProposals.length === 0) return;
     setBusy(true);
-    setNotice(null);
     try {
       const clampedCount = selectedProposals.filter((p) => p.omnibusClamped).length;
       const payloadProposals: RepriceProposalItem[] = selectedProposals.map(
@@ -611,26 +679,22 @@ export function App() {
         return next;
       });
       setDryRunOpen(false);
-      setNotice({
-        kind: 'good',
-        text:
-          clampedCount > 0
-            ? t(lang, 'notice_applied_clamped', {
-                count: job.snapshots.length,
-                clamped: clampedCount,
-                jobId: job.id,
-              })
-            : t(lang, 'notice_applied', {
-                count: job.snapshots.length,
-                jobId: job.id,
-              }),
-      });
+      showNotice(
+        'good',
+        clampedCount > 0
+          ? t(lang, 'notice_applied_clamped', {
+              count: job.snapshots.length,
+              clamped: clampedCount,
+              jobId: job.id,
+            })
+          : t(lang, 'notice_applied', {
+              count: job.snapshots.length,
+              jobId: job.id,
+            }),
+      );
       await loadAll(shock);
     } catch (err) {
-      setNotice({
-        kind: 'loss',
-        text: err instanceof Error ? err.message : t(lang, 'err_apply_reprice'),
-      });
+      showNotice('loss', err instanceof Error ? err.message : t(lang, 'err_apply_reprice'));
     } finally {
       setBusy(false);
     }
@@ -640,16 +704,12 @@ export function App() {
     rule: Omit<CostRule, 'id' | 'shop' | 'updatedAt'> & { id?: string },
   ) {
     setBusy(true);
-    setNotice(null);
     try {
       await saveRule(rule);
-      setNotice({ kind: 'good', text: t(lang, 'notice_rule_saved', { name: rule.name }) });
+      showNotice('good', t(lang, 'notice_rule_saved', { name: rule.name }));
       await loadAll(shock);
     } catch (err) {
-      setNotice({
-        kind: 'loss',
-        text: err instanceof Error ? err.message : t(lang, 'err_save_rule'),
-      });
+      showNotice('loss', err instanceof Error ? err.message : t(lang, 'err_save_rule'));
     } finally {
       setBusy(false);
     }
@@ -657,16 +717,12 @@ export function App() {
 
   async function handleDeleteRule(ruleId: string) {
     setBusy(true);
-    setNotice(null);
     try {
       await deleteRule(ruleId);
-      setNotice({ kind: 'good', text: t(lang, 'notice_rule_deleted') });
+      showNotice('good', t(lang, 'notice_rule_deleted'));
       await loadAll(shock);
     } catch (err) {
-      setNotice({
-        kind: 'loss',
-        text: err instanceof Error ? err.message : t(lang, 'err_delete_rule'),
-      });
+      showNotice('loss', err instanceof Error ? err.message : t(lang, 'err_delete_rule'));
     } finally {
       setBusy(false);
     }
@@ -674,26 +730,16 @@ export function App() {
 
   async function handleRevertJob(jobId: string) {
     setBusy(true);
-    setNotice(null);
     try {
       const job = await revertJob(jobId);
       if (job.status === 'reverted') {
-        setNotice({
-          kind: 'good',
-          text: t(lang, 'notice_rolled_back', { count: job.snapshots.length }),
-        });
+        showNotice('good', t(lang, 'notice_rolled_back', { count: job.snapshots.length }));
       } else {
-        setNotice({
-          kind: 'loss',
-          text: job.errorMessage || t(lang, 'notice_rollback_partial'),
-        });
+        showNotice('loss', job.errorMessage || t(lang, 'notice_rollback_partial'));
       }
       await loadAll(shock);
     } catch (err) {
-      setNotice({
-        kind: 'loss',
-        text: err instanceof Error ? err.message : t(lang, 'err_rollback'),
-      });
+      showNotice('loss', err instanceof Error ? err.message : t(lang, 'err_rollback'));
     } finally {
       setBusy(false);
     }
@@ -701,7 +747,6 @@ export function App() {
 
   async function handleSubscribe(tier: BillingTier) {
     setBusy(true);
-    setNotice(null);
     try {
       const res = await subscribePlan(tier, billingInterval);
       if (res.confirmationUrl) {
@@ -713,18 +758,14 @@ export function App() {
         (res.interval ?? billingInterval) === 'ANNUAL'
           ? t(lang, 'bill_annual')
           : t(lang, 'bill_monthly');
-      setNotice({
-        kind: 'good',
-        text:
-          res.message ||
+      showNotice(
+        'good',
+        res.message ||
           t(lang, 'notice_plan_switched', { plan: planName, interval: intervalLabel }),
-      });
+      );
       await loadAll(shock);
     } catch (err) {
-      setNotice({
-        kind: 'loss',
-        text: err instanceof Error ? err.message : t(lang, 'err_billing'),
-      });
+      showNotice('loss', err instanceof Error ? err.message : t(lang, 'err_billing'));
     } finally {
       setBusy(false);
     }
@@ -738,431 +779,411 @@ export function App() {
     setSearchQuery('');
     setVendorFilter('');
     setStatusFilter('all');
-    const baseline = {
-      costChangePct: 0,
-      extraDutyPct: 0,
-      fxShockPct: 0,
-      extraFreightFixed: 0,
-      fxBufferPct: 0,
-    };
-    setShock(baseline);
-    void loadAll(baseline, true);
-    setNotice({ kind: 'good', text: t(lang, 'notice_demo_reset') });
+    setShock(INITIAL_SHOCK);
+    void loadAll(INITIAL_SHOCK, true);
+    showNotice('good', t(lang, 'notice_demo_reset'));
   }
 
-  const violationCount = audit ? audit.summary.lossSkus + audit.summary.belowFloorSkus : 0;
+  const pageHeading = useMemo(() => {
+    if (tab === 'rules') return t(lang, 'tab_rules');
+    if (tab === 'supplier') return t(lang, 'tab_supplier');
+    if (tab === 'markets') return t(lang, 'tab_markets');
+    if (tab === 'history') return t(lang, 'tab_history');
+    if (tab === 'billing') return t(lang, 'tab_billing');
+    return t(lang, 'tab_audit');
+  }, [lang, tab]);
+
+  const pageInlineSize = tab === 'rules' || tab === 'billing' ? 'base' : 'large';
+
+  const activeVisibleCount = visibleActionableIds.filter((id) => selectedIds.has(id)).length;
+  const allVisibleSelected =
+    visibleActionableIds.length > 0 && activeVisibleCount === visibleActionableIds.length;
+  const someVisibleSelected = activeVisibleCount > 0 && !allVisibleSelected;
 
   return (
-    <div className="app-shell">
-      <header className="app-header">
-        <div className="header-inner">
-          <div className="brand-lockup">
-            <img src="./favicon.svg" alt="" width={30} height={30} />
-            <div>
-              <h1 className="brand-title">Inkbevel Margin</h1>
-              <div className="brand-shop">{audit?.shop || t(lang, 'connecting_store')}</div>
-            </div>
-          </div>
-
-          <div className="header-meta">
-            {audit && (
-              <>
-                <span className="chip chip-brand">{audit.limits.name}</span>
-                <span className="chip">
-                  {audit.mode === 'demo' ? t(lang, 'mode_demo') : t(lang, 'mode_live')}
-                </span>
-              </>
-            )}
-            <div className="lang-toggle" role="group" aria-label={t(lang, 'aria_language')}>
-              <button
-                type="button"
-                className={`lang-btn ${lang === 'en' ? 'is-active' : ''}`}
-                aria-pressed={lang === 'en'}
-                onClick={() => setLang('en')}
+    <>
+      {isEmbedded && (
+        <s-app-nav>
+          {NAV_TABS.map((item, idx) => {
+            const relProps: Record<string, string> = idx === 0 ? { rel: 'home' } : {};
+            return (
+              <s-link
+                key={item.key}
+                href={`?tab=${item.key}`}
+                {...relProps}
+                onClick={(e) => {
+                  e.preventDefault();
+                  setTab(item.key);
+                }}
               >
-                EN
-              </button>
-              <button
-                type="button"
-                className={`lang-btn ${lang === 'ko' ? 'is-active' : ''}`}
-                aria-pressed={lang === 'ko'}
-                onClick={() => setLang('ko')}
-              >
-                한국어
-              </button>
-            </div>
-            {IS_STATIC_DEMO && (
-              <>
-                <button type="button" className="btn btn-secondary btn-sm" onClick={handleResetDemo}>
-                  <RefreshCw size={13} />
-                  {t(lang, 'btn_reset_demo')}
-                </button>
-                <a className="btn btn-secondary btn-sm" href={`../?lang=${lang}`}>
-                  <ArrowLeft size={13} />
-                  {t(lang, 'btn_free_audit')}
-                </a>
-              </>
-            )}
-          </div>
-        </div>
-      </header>
+                {t(lang, item.labelKey)}
+              </s-link>
+            );
+          })}
+        </s-app-nav>
+      )}
 
-      <nav className="tabs-bar" aria-label={t(lang, 'nav_views_aria')}>
-        <div className="tabs-inner">
-          <button
-            type="button"
-            className={`tab-btn ${tab === 'audit' ? 'is-active' : ''}`}
-            onClick={() => setTab('audit')}
-          >
-            <ShieldAlert size={15} />
-            {t(lang, 'tab_audit')}
-            <span className="tab-badge mono">{violationCount}</span>
-          </button>
-          <button
-            type="button"
-            className={`tab-btn ${tab === 'rules' ? 'is-active' : ''}`}
-            onClick={() => setTab('rules')}
-          >
-            <SlidersHorizontal size={15} />
-            {t(lang, 'tab_rules')}
-            <span className="tab-badge mono">{audit?.rules.length ?? 0}</span>
-          </button>
-          <button
-            type="button"
-            className={`tab-btn ${tab === 'supplier' ? 'is-active' : ''}`}
-            onClick={() => setTab('supplier')}
-          >
-            <FileSpreadsheet size={15} />
-            {t(lang, 'tab_supplier')}
-          </button>
-          <button
-            type="button"
-            className={`tab-btn ${tab === 'markets' ? 'is-active' : ''}`}
-            onClick={() => setTab('markets')}
-          >
-            <Globe size={15} />
-            {t(lang, 'tab_markets')}
-            <span className="tab-badge mono">5</span>
-          </button>
-          <button
-            type="button"
-            className={`tab-btn ${tab === 'history' ? 'is-active' : ''}`}
-            onClick={() => setTab('history')}
-          >
-            <History size={15} />
-            {t(lang, 'tab_history')}
-            <span className="tab-badge mono">{jobs.length}</span>
-          </button>
-          <button
-            type="button"
-            className={`tab-btn ${tab === 'billing' ? 'is-active' : ''}`}
-            onClick={() => setTab('billing')}
-          >
-            <CreditCard size={15} />
-            {t(lang, 'tab_billing')}
-          </button>
-        </div>
-      </nav>
-
-      <main className="app-main">
-        {audit?.mode === 'demo' && (
-          <div className="banner banner-info">
-            <div className="banner-left">
-              <CheckCircle2 size={15} />
-              <span>{t(lang, 'banner_demo')}</span>
-            </div>
-          </div>
-        )}
-
-        {notice && (
-          <div className={`banner ${notice.kind === 'good' ? 'banner-good' : 'banner-loss'}`} role="status">
-            <div className="banner-left">
-              {notice.kind === 'good' ? <CheckCircle2 size={15} /> : <AlertTriangle size={15} />}
-              <span>{notice.text}</span>
-            </div>
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              onClick={() => setNotice(null)}
-            >
-              {t(lang, 'btn_dismiss')}
-            </button>
-          </div>
-        )}
-
-        {audit && tab === 'audit' && (
-          <>
-            <div className="kpi-strip" aria-label={t(lang, 'aria_kpi_summary')}>
-              <div className="kpi-cell">
-                <span className="kpi-label">{t(lang, 'kpi_loss')}</span>
-                <strong className="kpi-val val-loss mono">{audit.summary.lossSkus}</strong>
-              </div>
-              <div className="kpi-cell">
-                <span className="kpi-label">{t(lang, 'kpi_below')}</span>
-                <strong className="kpi-val val-warn mono">{audit.summary.belowFloorSkus}</strong>
-                {audit.summary.mathImpossibleSkus > 0 && (
-                  <span className="sku-sub val-loss">
-                    {t(lang, 'kpi_impossible_sub', { count: audit.summary.mathImpossibleSkus })}
-                  </span>
-                )}
-              </div>
-              <div className="kpi-cell">
-                <span className="kpi-label">{t(lang, 'kpi_healthy')}</span>
-                <strong className="kpi-val val-good mono">{audit.summary.healthySkus}</strong>
-              </div>
-              <div className="kpi-cell">
-                <span className="kpi-label">{t(lang, 'kpi_omnibus')}</span>
-                <strong
-                  className={`kpi-val mono ${audit.summary.omnibusViolations > 0 ? 'val-warn' : 'val-good'}`}
-                >
-                  {audit.summary.omnibusViolations}
-                </strong>
-              </div>
-              <div className="kpi-cell">
-                <span className="kpi-label">{t(lang, 'kpi_bleed')}</span>
-                <strong className="kpi-val val-loss mono">
-                  {fmtWhole(audit.summary.monthlyBleed)}
-                  {t(lang, 'per_mo_suffix')}
-                </strong>
-              </div>
-              <div className="kpi-cell">
-                <span className="kpi-label">{t(lang, 'kpi_protected')}</span>
-                <strong className="kpi-val val-good mono">
-                  +{fmtWhole(protectedMonthlyProfitLive)}
-                  {t(lang, 'per_mo_suffix')}
-                </strong>
-              </div>
-            </div>
-
-            <section className="panel">
-              <div className="panel-head">
-                <div>
-                  <h2>{t(lang, 'queue_title')}</h2>
-                  <p className="panel-sub">{t(lang, 'queue_sub')}</p>
-                </div>
-                <div className="toolbar-actions">
-                  {audit.summary.omnibusViolations > 0 && (
-                    <button
-                      type="button"
-                      className={`btn ${allOmnibusClamped ? 'btn-primary' : 'btn-secondary'}`}
-                      aria-pressed={allOmnibusClamped}
-                      disabled={busy}
-                      onClick={handleClampAllOmnibus}
-                    >
-                      {allOmnibusClamped
-                        ? t(lang, 'btn_unclamp_omnibus', { count: audit.summary.omnibusViolations })
-                        : t(lang, 'btn_clamp_omnibus', { count: audit.summary.omnibusViolations })}
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    disabled={busy || selectedProposals.length === 0}
-                    onClick={() => setDryRunOpen(true)}
+      {!isEmbedded && (
+        <nav className="demo-nav-bar" aria-label={t(lang, 'nav_views_aria')}>
+          <div className="demo-nav-inner">
+            <div className="demo-nav-left">
+              <span className="demo-brand">
+                <img src="./favicon.svg" alt="" width={22} height={22} />
+                <span>Inkbevel Margin</span>
+              </span>
+              <div className="demo-nav-tabs">
+                {NAV_TABS.map((item) => (
+                  <s-button
+                    key={item.key}
+                    variant={tab === item.key ? 'secondary' : 'tertiary'}
+                    onClick={() => setTab(item.key)}
                   >
-                    {t(lang, 'btn_dry_run', { count: selectedProposals.length })}
-                  </button>
+                    {t(lang, item.labelKey)}
+                  </s-button>
+                ))}
+              </div>
+            </div>
+            <div className="demo-nav-actions">
+              <s-button
+                variant="tertiary"
+                accessibilityLabel={t(lang, 'aria_language')}
+                onClick={() => setLang((prev) => (prev === 'en' ? 'ko' : 'en'))}
+              >
+                {lang === 'en' ? '한국어' : 'EN'}
+              </s-button>
+              {IS_STATIC_DEMO && (
+                <>
+                  <s-button variant="secondary" icon="reset" onClick={handleResetDemo}>
+                    {t(lang, 'btn_reset_demo')}
+                  </s-button>
+                  <s-button variant="tertiary" icon="arrow-left" href={`../?lang=${lang}`}>
+                    {t(lang, 'btn_free_audit')}
+                  </s-button>
+                </>
+              )}
+            </div>
+          </div>
+        </nav>
+      )}
+
+      <s-page heading={pageHeading} inlineSize={pageInlineSize}>
+        {audit && (
+          <s-badge slot="accessory" tone={audit.mode === 'live' ? 'success' : 'info'}>
+            {audit.mode === 'live' ? t(lang, 'mode_live') : t(lang, 'mode_demo')} ·{' '}
+            {audit.limits.name}
+          </s-badge>
+        )}
+
+        {tab === 'audit' && (
+          <>
+            {omnibusViolatorIds.length > 0 && (
+              <s-button
+                slot="secondary-actions"
+                variant="secondary"
+                icon="shield-check-mark"
+                disabled={busy || undefined}
+                onClick={handleClampAllOmnibus}
+              >
+                {allOmnibusClamped
+                  ? t(lang, 'btn_unclamp_omnibus', { count: omnibusViolatorIds.length })
+                  : t(lang, 'btn_clamp_omnibus', { count: omnibusViolatorIds.length })}
+              </s-button>
+            )}
+            <s-button
+              slot="secondary-actions"
+              variant="secondary"
+              icon="refresh"
+              disabled={busy || undefined}
+              onClick={() => void loadAll(shock)}
+            >
+              {t(lang, 'btn_refresh')}
+            </s-button>
+            <s-button
+              slot="primary-action"
+              variant="primary"
+              disabled={busy || selectedProposals.length === 0 || undefined}
+              onClick={() => setDryRunOpen(true)}
+            >
+              {t(lang, 'btn_dry_run', { count: selectedProposals.length })}
+            </s-button>
+          </>
+        )}
+
+        {tab === 'audit' && (
+          <div className="page-stack">
+            <s-section padding="none">
+              <div className="kpi-bar">
+                <div className="kpi-metric">
+                  <span className="kpi-metric-label">{t(lang, 'kpi_loss')}</span>
+                  <span className="kpi-metric-value tone-critical">
+                    {audit ? audit.summary.lossSkus : '—'}
+                  </span>
+                  {audit && audit.summary.mathImpossibleSkus > 0 && (
+                    <span className="kpi-metric-sub">
+                      {t(lang, 'kpi_impossible_sub', { count: audit.summary.mathImpossibleSkus })}
+                    </span>
+                  )}
+                </div>
+                <div className="kpi-metric">
+                  <span className="kpi-metric-label">{t(lang, 'kpi_below')}</span>
+                  <span className="kpi-metric-value tone-warning">
+                    {audit ? audit.summary.belowFloorSkus : '—'}
+                  </span>
+                </div>
+                <div className="kpi-metric">
+                  <span className="kpi-metric-label">{t(lang, 'kpi_healthy')}</span>
+                  <span className="kpi-metric-value tone-success">
+                    {audit ? audit.summary.healthySkus : '—'}
+                  </span>
+                </div>
+                <div className="kpi-metric">
+                  <span className="kpi-metric-label">{t(lang, 'kpi_omnibus')}</span>
+                  <span
+                    className={`kpi-metric-value ${
+                      audit && audit.summary.omnibusViolations > 0 ? 'tone-warning' : 'tone-success'
+                    }`}
+                  >
+                    {audit ? audit.summary.omnibusViolations : '—'}
+                  </span>
+                </div>
+                <div className="kpi-metric">
+                  <span className="kpi-metric-label">{t(lang, 'kpi_bleed')}</span>
+                  <span className="kpi-metric-value tone-critical">
+                    {audit ? `${fmtWhole(audit.summary.monthlyBleed)}${t(lang, 'per_mo_suffix')}` : '—'}
+                  </span>
+                </div>
+                <div className="kpi-metric">
+                  <span className="kpi-metric-label">{t(lang, 'kpi_protected')}</span>
+                  <span className="kpi-metric-value tone-success">
+                    {audit
+                      ? `+${fmtWhole(audit.summary.protectedMonthlyProfit)}${t(lang, 'per_mo_suffix')}`
+                      : '—'}
+                  </span>
                 </div>
               </div>
+            </s-section>
 
-              <div className="preset-bar" role="group" aria-label={t(lang, 'presets_label')}>
-                <span className="preset-label">{t(lang, 'presets_label')}</span>
-                <div className="preset-chips">
+            <s-section padding="base">
+              <div className="sim-panel-inner">
+                <div className="sim-presets-row" role="group" aria-label={t(lang, 'presets_label')}>
+                  <span className="sim-presets-label">{t(lang, 'presets_label')}</span>
                   {SHOCK_PRESETS.map((preset) => {
                     const active = sameShock(shock, preset.shock);
                     return (
-                      <button
+                      <s-button
                         key={preset.id}
-                        type="button"
-                        className={`preset-chip ${active ? 'is-active' : ''}`}
-                        aria-pressed={active}
+                        variant={active ? 'primary' : 'secondary'}
                         onClick={() => setShock({ ...preset.shock })}
                       >
                         {t(lang, preset.labelKey, { sym: currencySymbol(shopCurrency) })}
-                      </button>
+                      </s-button>
                     );
                   })}
                 </div>
-              </div>
-
-              <div className="controls-row" aria-label={t(lang, 'aria_shock_simulator')}>
-                <div className="field">
-                  <label htmlFor="sim-cost">{t(lang, 'sim_cost')}</label>
-                  <input
+                <div className="sim-inputs-grid">
+                  <PolarisNumberField
                     id="sim-cost"
-                    type="number"
-                    step="1"
-                    min="-30"
-                    max="150"
-                    value={shock.costChangePct}
-                    onChange={(e) =>
-                      setShock((s) => ({ ...s, costChangePct: Number(e.target.value) || 0 }))
+                    label={t(lang, 'sim_cost')}
+                    step={1}
+                    min={-80}
+                    max={300}
+                    value={String(shock.costChangePct)}
+                    onChange={(v) =>
+                      setShock((s) => ({ ...s, costChangePct: Number(v) || 0 }))
                     }
                   />
-                </div>
-                <div className="field">
-                  <label htmlFor="sim-duty">{t(lang, 'sim_duty')}</label>
-                  <input
+                  <PolarisNumberField
                     id="sim-duty"
-                    type="number"
-                    step="1"
-                    min="0"
-                    max="150"
-                    value={shock.extraDutyPct}
-                    onChange={(e) =>
-                      setShock((s) => ({ ...s, extraDutyPct: Number(e.target.value) || 0 }))
+                    label={t(lang, 'sim_duty')}
+                    step={1}
+                    min={0}
+                    max={200}
+                    value={String(shock.extraDutyPct)}
+                    onChange={(v) =>
+                      setShock((s) => ({ ...s, extraDutyPct: Number(v) || 0 }))
                     }
                   />
-                </div>
-                <div className="field">
-                  <label htmlFor="sim-fx">{t(lang, 'sim_fx')}</label>
-                  <input
+                  <PolarisNumberField
                     id="sim-fx"
-                    type="number"
-                    step="0.5"
-                    min="-25"
-                    max="50"
-                    value={shock.fxShockPct}
-                    onChange={(e) =>
-                      setShock((s) => ({ ...s, fxShockPct: Number(e.target.value) || 0 }))
+                    label={t(lang, 'sim_fx')}
+                    step={1}
+                    min={-50}
+                    max={100}
+                    value={String(shock.fxShockPct)}
+                    onChange={(v) =>
+                      setShock((s) => ({ ...s, fxShockPct: Number(v) || 0 }))
                     }
                   />
-                </div>
-                <div className="field">
-                  <label htmlFor="sim-freight">
-                    {t(lang, 'sim_freight', { sym: currencySymbol(shopCurrency) })}
-                  </label>
-                  <input
+                  <PolarisNumberField
                     id="sim-freight"
-                    type="number"
-                    step="0.5"
-                    min="0"
-                    max="100"
-                    value={shock.extraFreightFixed}
-                    onChange={(e) =>
-                      setShock((s) => ({ ...s, extraFreightFixed: Number(e.target.value) || 0 }))
+                    label={t(lang, 'sim_freight', { sym: currencySymbol(shopCurrency) })}
+                    step={0.5}
+                    min={0}
+                    max={500}
+                    value={String(shock.extraFreightFixed)}
+                    onChange={(v) =>
+                      setShock((s) => ({ ...s, extraFreightFixed: Number(v) || 0 }))
                     }
                   />
-                </div>
-                <div className="field">
-                  <label htmlFor="sim-fx-buffer">{t(lang, 'sim_fx_buf')}</label>
-                  <input
-                    id="sim-fx-buffer"
-                    type="number"
-                    step="0.5"
-                    min="0"
-                    max="30"
-                    value={shock.fxBufferPct}
-                    onChange={(e) =>
-                      setShock((s) => ({ ...s, fxBufferPct: Math.max(0, Number(e.target.value) || 0) }))
+                  <PolarisNumberField
+                    id="sim-fx-buf"
+                    label={t(lang, 'sim_fx_buf')}
+                    step={0.5}
+                    min={0}
+                    max={50}
+                    value={String(shock.fxBufferPct)}
+                    onChange={(v) =>
+                      setShock((s) => ({ ...s, fxBufferPct: Number(v) || 0 }))
                     }
                   />
                 </div>
               </div>
+            </s-section>
 
-              {audit.summary.mathImpossibleSkus > 0 && (
-                <div className="panel-body" style={{ paddingBottom: 0 }}>
-                  <div className="banner banner-loss">
-                    {t(lang, 'math_impossible_banner', { count: audit.summary.mathImpossibleSkus })}
-                  </div>
-                </div>
-              )}
-
-              <div className="toolbar">
-                <div className="toolbar-left">
-                  <div className="pills" role="tablist" aria-label={t(lang, 'aria_filter_variants')}>
-                    {(
-                      [
-                        ['all', t(lang, 'pill_all', { count: scopedCounts.all })],
-                        ['loss', t(lang, 'pill_loss', { count: scopedCounts.loss })],
-                        ['below_floor', t(lang, 'pill_below', { count: scopedCounts.below })],
-                        ['omnibus', t(lang, 'pill_omnibus', { count: scopedCounts.omnibus })],
-                        ['healthy', t(lang, 'pill_healthy', { count: scopedCounts.healthy })],
-                      ] as const
-                    ).map(([key, label]) => (
-                      <button
-                        key={key}
-                        type="button"
-                        className={`pill ${statusFilter === key ? 'is-active' : ''}`}
-                        onClick={() => setStatusFilter(key)}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                  <div className="toolbar-search">
-                    <input
-                      type="search"
-                      className="toolbar-input"
+            <s-section padding="none">
+              <s-table loading={!audit || undefined}>
+                <div slot="filters" className="table-filters-bar">
+                  <div className="table-filters-top">
+                    <PolarisSearchField
+                      id="audit-search"
+                      label={t(lang, 'search_placeholder')}
                       placeholder={t(lang, 'search_placeholder')}
-                      aria-label={t(lang, 'search_placeholder')}
                       value={searchQuery}
-                      onChange={(e) => setSearchQuery(e.target.value)}
+                      onChange={setSearchQuery}
                     />
-                    <select
-                      className="toolbar-select"
-                      aria-label={t(lang, 'aria_filter_vendor')}
+                    <PolarisSelect
+                      id="audit-vendor"
+                      label={t(lang, 'aria_filter_vendor')}
+                      labelAccessibilityVisibility="exclusive"
                       value={vendorFilter}
-                      onChange={(e) => setVendorFilter(e.target.value)}
-                    >
-                      <option value="">{t(lang, 'all_vendors')}</option>
-                      {vendors.map((vendor) => (
-                        <option key={vendor} value={vendor}>
-                          {vendor}
-                        </option>
-                      ))}
-                    </select>
+                      options={vendorOptions}
+                      onChange={setVendorFilter}
+                    />
+                  </div>
+                  <div className="table-filters-bottom">
+                    <div className="filter-pills-row">
+                      <s-button
+                        variant={statusFilter === 'all' ? 'primary' : 'secondary'}
+                        onClick={() => setStatusFilter('all')}
+                      >
+                        {t(lang, 'pill_all', { count: scopedCounts.all })}
+                      </s-button>
+                      <s-button
+                        variant={statusFilter === 'loss' ? 'primary' : 'secondary'}
+                        onClick={() => setStatusFilter('loss')}
+                      >
+                        {t(lang, 'pill_loss', { count: scopedCounts.loss })}
+                      </s-button>
+                      <s-button
+                        variant={statusFilter === 'below_floor' ? 'primary' : 'secondary'}
+                        onClick={() => setStatusFilter('below_floor')}
+                      >
+                        {t(lang, 'pill_below', { count: scopedCounts.below })}
+                      </s-button>
+                      <s-button
+                        variant={statusFilter === 'omnibus' ? 'primary' : 'secondary'}
+                        onClick={() => setStatusFilter('omnibus')}
+                      >
+                        {t(lang, 'pill_omnibus', { count: scopedCounts.omnibus })}
+                      </s-button>
+                      <s-button
+                        variant={statusFilter === 'healthy' ? 'primary' : 'secondary'}
+                        onClick={() => setStatusFilter('healthy')}
+                      >
+                        {t(lang, 'pill_healthy', { count: scopedCounts.healthy })}
+                      </s-button>
+                    </div>
+                    <div className="filter-actions-row">
+                      <s-button
+                        variant="secondary"
+                        disabled={visibleActionableIds.length === 0 || undefined}
+                        onClick={() => setSelectedIds(new Set(visibleActionableIds))}
+                      >
+                        {searchQuery || vendorFilter || statusFilter !== 'all'
+                          ? t(lang, 'btn_select_filtered', { count: visibleActionableIds.length })
+                          : t(lang, 'btn_select_all', { count: visibleActionableIds.length })}
+                      </s-button>
+                      <s-button variant="tertiary" onClick={() => setSelectedIds(new Set())}>
+                        {t(lang, 'btn_clear_selection')}
+                      </s-button>
+                    </div>
                   </div>
                 </div>
-                <div className="toolbar-actions">
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    disabled={visibleActionableIds.length === 0}
-                    onClick={() => setSelectedIds(new Set(visibleActionableIds))}
-                  >
-                    {searchQuery || vendorFilter || statusFilter !== 'all'
-                      ? t(lang, 'btn_select_filtered', { count: visibleActionableIds.length })
-                      : t(lang, 'btn_select_all', { count: visibleActionableIds.length })}
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    onClick={() => setSelectedIds(new Set())}
-                  >
-                    {t(lang, 'btn_clear_selection')}
-                  </button>
-                </div>
-              </div>
 
-              <div className="table-scroll">
-                <table className="data-table">
-                  <thead>
-                    <tr>
-                      <th style={{ width: 38 }}>
-                        <span className="sku-sub">{t(lang, 'th_pick')}</span>
-                      </th>
-                      <th>{t(lang, 'th_sku_product')}</th>
-                      <th>{t(lang, 'th_rule')}</th>
-                      <th className="num">{t(lang, 'th_price')}</th>
-                      <th className="num">{t(lang, 'th_landed')}</th>
-                      <th className="num">{t(lang, 'th_margin')}</th>
-                      <th className="num">{t(lang, 'th_safe')}</th>
-                      <th className="num">{t(lang, 'th_delta')}</th>
-                      <th>{t(lang, 'th_status')}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredEvaluations.map((ev) => {
+                <s-table-header-row>
+                  <s-table-header>
+                    <PolarisCheckbox
+                      accessibilityLabel={t(lang, 'th_pick')}
+                      checked={allVisibleSelected}
+                      indeterminate={someVisibleSelected}
+                      disabled={visibleActionableIds.length === 0}
+                      onChange={(checked) =>
+                        setSelectedIds(checked ? new Set(visibleActionableIds) : new Set())
+                      }
+                    />
+                  </s-table-header>
+                  <s-table-header listSlot="primary">{t(lang, 'th_sku_product')}</s-table-header>
+                  <s-table-header>{t(lang, 'th_rule')}</s-table-header>
+                  <s-table-header format="currency">{t(lang, 'th_price')}</s-table-header>
+                  <s-table-header format="currency">{t(lang, 'th_landed')}</s-table-header>
+                  <s-table-header format="numeric">{t(lang, 'th_margin')}</s-table-header>
+                  <s-table-header format="currency">{t(lang, 'th_safe')}</s-table-header>
+                  <s-table-header format="currency">{t(lang, 'th_delta')}</s-table-header>
+                  <s-table-header>{t(lang, 'th_status')}</s-table-header>
+                </s-table-header-row>
+
+                <s-table-body>
+                  {!audit &&
+                    SKELETON_ROWS.map((idx) => (
+                      <s-table-row key={`skel-${idx}`}>
+                        <s-table-cell>
+                          <span className="skel-block" />
+                        </s-table-cell>
+                        <s-table-cell>
+                          <div className="sku-cell">
+                            <span className="skel-block skel-thumb" />
+                            <div className="sku-identity">
+                              <span className="skel-block skel-line-md" />
+                              <span className="skel-block skel-line-sm" />
+                            </div>
+                          </div>
+                        </s-table-cell>
+                        <s-table-cell>
+                          <span className="skel-block skel-line-sm" />
+                        </s-table-cell>
+                        <s-table-cell>
+                          <span className="skel-block skel-line-num" />
+                        </s-table-cell>
+                        <s-table-cell>
+                          <span className="skel-block skel-line-num" />
+                        </s-table-cell>
+                        <s-table-cell>
+                          <span className="skel-block skel-line-num" />
+                        </s-table-cell>
+                        <s-table-cell>
+                          <span className="skel-block skel-line-num" />
+                        </s-table-cell>
+                        <s-table-cell>
+                          <span className="skel-block skel-line-num" />
+                        </s-table-cell>
+                        <s-table-cell>
+                          <span className="skel-block skel-line-num" />
+                        </s-table-cell>
+                      </s-table-row>
+                    ))}
+
+                  {audit &&
+                    filteredEvaluations.map((ev) => {
                       const metrics = computeEffectiveMetrics(ev);
-                      const isClamped = ev.omnibusViolation && clampOmnibusIds.has(ev.variant.variantId);
+                      const isClamped =
+                        ev.omnibusViolation && clampOmnibusIds.has(ev.variant.variantId);
                       const canApply = metrics.effectivePrice !== null || isClamped;
                       const marginClass =
                         ev.status === 'loss'
-                          ? 'val-loss'
+                          ? 'tone-critical'
                           : ev.status === 'below_floor'
-                            ? 'val-warn'
-                            : 'val-good';
+                            ? 'tone-warning'
+                            : 'tone-success';
                       const draftValue =
                         priceDrafts[ev.variant.variantId] ??
                         (metrics.effectivePrice !== null
@@ -1182,154 +1203,177 @@ export function App() {
                             metrics.effectivePrice ?? ev.variant.price,
                           ).omnibusSafeCompareAt
                         : null;
+
                       return (
-                        <tr key={ev.variant.variantId}>
-                          <td>
-                            <input
-                              type="checkbox"
+                        <s-table-row key={ev.variant.variantId}>
+                          <s-table-cell>
+                            <PolarisCheckbox
+                              accessibilityLabel={t(lang, 'aria_select_sku', {
+                                sku: ev.variant.sku,
+                              })}
                               disabled={!canApply}
                               checked={canApply && selectedIds.has(ev.variant.variantId)}
-                              aria-label={t(lang, 'aria_select_sku', { sku: ev.variant.sku })}
                               onChange={() => toggleVariant(ev.variant.variantId)}
                             />
-                          </td>
-                          <td>
-                            <div className="sku-title">
-                              <span className="mono">{ev.variant.sku}</span> · {ev.variant.productTitle}
-                            </div>
-                            <div className="sku-sub">
-                              {ev.variant.vendor} · {ev.variant.productType} · {t(lang, 'cost_meta')}{' '}
-                              {formatCurrencyAmount(ev.baseUnitCost, ev.supplierCurrency)}{' '}
-                              {ev.supplierCurrency}
-                            </div>
-                          </td>
-                          <td>
-                            <div>{ev.appliedRuleName}</div>
-                            <div className="sku-sub mono">
-                              {t(lang, 'duty_meta')} {ev.dutyPct}%
-                              {ev.fxBufferPct > 0 ? ` · ${t(lang, 'fx_buf_meta')} ${ev.fxBufferPct}%` : ''} ·{' '}
-                              {t(lang, 'floor_meta')} {ev.targetFloorPct}%
-                            </div>
-                          </td>
-                          <td className="num mono">
-                            <div>{fmtMoney(ev.variant.price)}</div>
-                            {ev.variant.compareAtPrice !== null && (
-                              <div className="sku-sub">
-                                {t(lang, 'was_meta')} {fmtMoney(ev.variant.compareAtPrice)}
-                                {ev.lowestPrice30d !== null
-                                  ? ` · ${t(lang, 'low30d_meta')} ${fmtMoney(ev.lowestPrice30d)}`
-                                  : ''}
+                          </s-table-cell>
+                          <s-table-cell>
+                            <div className="sku-cell">
+                              <ProductThumbnail
+                                src={ev.variant.imageUrl}
+                                alt={ev.variant.productTitle}
+                              />
+                              <div className="sku-identity">
+                                <span className="sku-primary">
+                                  <span className="tabular">{ev.variant.sku}</span> ·{' '}
+                                  {ev.variant.productTitle}
+                                </span>
+                                <span className="sku-secondary">
+                                  {ev.variant.vendor} · {ev.variant.productType} ·{' '}
+                                  {t(lang, 'cost_meta')}{' '}
+                                  {formatCurrencyAmount(ev.baseUnitCost, ev.supplierCurrency)}{' '}
+                                  {ev.supplierCurrency}
+                                </span>
                               </div>
-                            )}
-                          </td>
-                          <td className="num mono">
-                            <div>{fmtMoney(ev.landedCost)}</div>
-                            <div className="sku-sub">
-                              {t(lang, 'break_even_meta')}{' '}
-                              {ev.breakEvenPrice !== null ? fmtMoney(ev.breakEvenPrice) : 'N/A'}
                             </div>
-                          </td>
-                          <td className={`num mono ${marginClass}`}>
-                            {formatPct(ev.netMarginPct)}
-                          </td>
-                          <td className="num">
+                          </s-table-cell>
+                          <s-table-cell>
+                            <div className="cell-stack">
+                              <span className="cell-primary">{ev.appliedRuleName}</span>
+                              <span className="cell-sub tabular">
+                                {t(lang, 'duty_meta')} {ev.dutyPct}%
+                                {ev.fxBufferPct > 0
+                                  ? ` · ${t(lang, 'fx_buf_meta')} ${ev.fxBufferPct}%`
+                                  : ''}{' '}
+                                · {t(lang, 'floor_meta')} {ev.targetFloorPct}%
+                              </span>
+                            </div>
+                          </s-table-cell>
+                          <s-table-cell>
+                            <div className="cell-stack cell-stack-end tabular">
+                              <span className="cell-primary">{fmtMoney(ev.variant.price)}</span>
+                              {ev.variant.compareAtPrice !== null && (
+                                <span className="cell-sub">
+                                  {t(lang, 'was_meta')} {fmtMoney(ev.variant.compareAtPrice)}
+                                  {ev.lowestPrice30d !== null
+                                    ? ` · ${t(lang, 'low30d_meta')} ${fmtMoney(ev.lowestPrice30d)}`
+                                    : ''}
+                                </span>
+                              )}
+                            </div>
+                          </s-table-cell>
+                          <s-table-cell>
+                            <div className="cell-stack cell-stack-end tabular">
+                              <span className="cell-primary">{fmtMoney(ev.landedCost)}</span>
+                              <span className="cell-sub">
+                                {t(lang, 'break_even_meta')}{' '}
+                                {ev.breakEvenPrice !== null ? fmtMoney(ev.breakEvenPrice) : 'N/A'}
+                              </span>
+                            </div>
+                          </s-table-cell>
+                          <s-table-cell>
+                            <span className={`tabular ${marginClass}`}>
+                              {formatPct(ev.netMarginPct)}
+                            </span>
+                          </s-table-cell>
+                          <s-table-cell>
                             {metrics.effectivePrice !== null ? (
                               <div className="safe-price-cell">
-                                <div className="safe-price-input-row">
-                                  <span className="safe-price-prefix mono">
-                                    {currencySymbol(shopCurrency)}
+                                <div className="safe-price-row">
+                                  <span
+                                    className={`safe-price-input-box ${metrics.belowFloor ? 'is-warn' : ''}`}
+                                  >
+                                    <span className="safe-price-prefix">
+                                      {currencySymbol(shopCurrency)}
+                                    </span>
+                                    <input
+                                      type="number"
+                                      step={shopDecimals === 0 ? '1' : '0.01'}
+                                      min={shopDecimals === 0 ? '1' : '0.01'}
+                                      className="safe-price-input"
+                                      aria-label={t(lang, 'aria_safe_price_sku', {
+                                        sku: ev.variant.sku,
+                                      })}
+                                      value={draftValue}
+                                      onChange={(e) =>
+                                        handleOverrideChange(ev.variant.variantId, e.target.value)
+                                      }
+                                      onBlur={() =>
+                                        handleOverrideBlur(ev.variant.variantId, ev.recommendedPrice)
+                                      }
+                                    />
                                   </span>
-                                  <input
-                                    type="number"
-                                    step={shopDecimals === 0 ? '1' : '0.01'}
-                                    min={shopDecimals === 0 ? '1' : '0.01'}
-                                    className={`safe-price-input mono ${metrics.belowFloor ? 'is-warn' : ''}`}
-                                    aria-label={t(lang, 'aria_safe_price_sku', { sku: ev.variant.sku })}
-                                    value={draftValue}
-                                    onChange={(e) =>
-                                      handleOverrideChange(ev.variant.variantId, e.target.value)
-                                    }
-                                    onBlur={() =>
-                                      handleOverrideBlur(ev.variant.variantId, ev.recommendedPrice)
-                                    }
-                                  />
                                   {metrics.hasOverride && (
-                                    <button
-                                      type="button"
-                                      className="safe-price-reset"
-                                      title={t(lang, 'title_reset_safe_price')}
-                                      aria-label={t(lang, 'aria_reset_safe_price', {
+                                    <s-button
+                                      variant="tertiary"
+                                      icon="undo"
+                                      accessibilityLabel={t(lang, 'aria_reset_safe_price', {
                                         sku: ev.variant.sku,
                                       })}
                                       onClick={() => resetOverride(ev.variant.variantId)}
-                                    >
-                                      <RotateCcw size={12} />
-                                    </button>
+                                    />
                                   )}
                                 </div>
-                                <div className="safe-price-meta mono">
-                                  <span className={metrics.belowFloor ? 'val-warn' : 'val-good'}>
+                                <div className="safe-price-meta">
+                                  <span
+                                    className={metrics.belowFloor ? 'tone-warning' : 'tone-success'}
+                                  >
                                     {t(lang, 'new_margin_meta')}{' '}
                                     {formatPct(metrics.effectiveMarginPct)}
                                   </span>
                                   {metrics.belowFloor && (
-                                    <span className="inline-floor-warn">
+                                    <span className="tone-warning">
                                       {t(lang, 'below_floor_inline', { pct: ev.targetFloorPct })}
                                     </span>
                                   )}
                                 </div>
                               </div>
                             ) : ev.fxUnavailable ? (
-                              <span className="status-pill status-loss">
-                                {t(lang, 'fx_unavailable_label')}
-                              </span>
+                              <s-badge tone="critical">{t(lang, 'fx_unavailable_label')}</s-badge>
                             ) : ev.mathImpossible ? (
-                              <span className="status-pill status-loss">{t(lang, 'impossible_label')}</span>
+                              <s-badge tone="critical">{t(lang, 'impossible_label')}</s-badge>
                             ) : (
-                              <span className="mono">{t(lang, 'keep_label')}</span>
+                              <span className="tabular tone-subdued">{t(lang, 'keep_label')}</span>
                             )}
-                          </td>
-                          <td className="num mono">{deltaText}</td>
-                          <td>
-                            <div className="status-stack">
-                              <span className={`status-pill status-${ev.status}`}>
+                          </s-table-cell>
+                          <s-table-cell>
+                            <span className="tabular">{deltaText}</span>
+                          </s-table-cell>
+                          <s-table-cell>
+                            <div className="status-col">
+                              <s-badge tone={statusTone(ev.status)}>
                                 {statusText(lang, ev.status)}
-                              </span>
+                              </s-badge>
                               {ev.omnibusViolation && (
-                                <span
-                                  className="status-pill status-omnibus mono"
-                                  title={t(lang, 'title_omnibus_excess', {
-                                    low: fmtMoney(ev.lowestPrice30d),
+                                <s-badge tone="caution">
+                                  {t(lang, 'omnibus_badge', {
                                     delta: fmtMoney(ev.omnibusExcessDelta),
                                   })}
-                                >
-                                  {t(lang, 'omnibus_badge', { delta: fmtMoney(ev.omnibusExcessDelta) })}
-                                </span>
+                                </s-badge>
                               )}
                               {isClamped && (
-                                <span className="sku-sub mono">
+                                <span className="cell-sub tabular">
                                   {clampedCompareAt !== null
                                     ? t(lang, 'clamp_to', { price: fmtMoney(clampedCompareAt) })
                                     : t(lang, 'clear_compare_at')}
                                 </span>
                               )}
                             </div>
-                          </td>
-                        </tr>
+                          </s-table-cell>
+                        </s-table-row>
                       );
                     })}
-                    {filteredEvaluations.length === 0 && (
-                      <tr>
-                        <td colSpan={9} className="empty-state">
-                          {t(lang, 'empty_audit')}
-                        </td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </section>
-          </>
+
+                  {audit && filteredEvaluations.length === 0 && (
+                    <s-table-row>
+                      <s-table-cell>
+                        <div className="empty-cell-msg">{t(lang, 'empty_audit')}</div>
+                      </s-table-cell>
+                    </s-table-row>
+                  )}
+                </s-table-body>
+              </s-table>
+            </s-section>
+          </div>
         )}
 
         {audit && tab === 'rules' && (
@@ -1348,27 +1392,27 @@ export function App() {
           <SupplierCsvPanel
             lang={lang}
             shopCurrency={shopCurrency}
+            evaluations={audit?.evaluations}
             busy={busy}
             onPreviewCsv={previewSupplierCsv}
             onApplyProposals={async (params) => {
               setBusy(true);
-              setNotice(null);
               try {
                 const job = await applyReprice(params);
-                setNotice({
-                  kind: 'good',
-                  text: t(lang, 'notice_supplier_applied', {
+                showNotice(
+                  'good',
+                  t(lang, 'notice_supplier_applied', {
                     count: job.snapshots.length,
                     jobId: job.id,
                   }),
-                });
+                );
                 await loadAll(shock);
                 return true;
               } catch (err) {
-                setNotice({
-                  kind: 'loss',
-                  text: err instanceof Error ? err.message : t(lang, 'err_supplier_apply'),
-                });
+                showNotice(
+                  'loss',
+                  err instanceof Error ? err.message : t(lang, 'err_supplier_apply'),
+                );
                 return false;
               } finally {
                 setBusy(false);
@@ -1392,323 +1436,343 @@ export function App() {
         )}
 
         {tab === 'history' && (
-          <section className="panel">
-            <div className="panel-head">
-              <div>
-                <h2>{t(lang, 'history_title')}</h2>
-                <p className="panel-sub">{t(lang, 'history_sub')}</p>
-              </div>
-            </div>
-
+          <s-section padding="none">
             {jobs.length === 0 ? (
-              <div className="empty-state">{t(lang, 'history_empty')}</div>
+              <div className="empty-cell-msg">{t(lang, 'history_empty')}</div>
             ) : (
               <div>
                 {jobs.map((job) => {
                   const isOpen = expandedJobId === job.id;
                   return (
-                    <div key={job.id} className="job-item">
-                      <div className="job-summary">
+                    <div key={job.id} className="job-row">
+                      <div className="job-row-head">
                         <div>
-                          <div className="job-title">
-                            {job.label}{' '}
-                            <span className={`status-pill status-${job.status}`}>
+                          <div className="job-row-title">
+                            <span>{job.label}</span>
+                            <s-badge tone={jobStatusTone(job.status)}>
                               {jobStatusText(lang, job.status)}
-                            </span>
+                            </s-badge>
                           </div>
-                          <div className="job-meta mono">
-                            {job.id} · {t(lang, 'history_variants', { count: job.snapshots.length })} ·{' '}
-                            {t(lang, 'history_created')} {new Date(job.createdAt).toLocaleString()}
+                          <div className="job-row-meta">
+                            {job.id} · {t(lang, 'history_variants', { count: job.snapshots.length })}{' '}
+                            · {t(lang, 'history_created')}{' '}
+                            {new Date(job.createdAt).toLocaleString()}
                             {job.revertedAt
                               ? ` · ${t(lang, 'history_reverted')} ${new Date(job.revertedAt).toLocaleString()}`
                               : ''}
                           </div>
                         </div>
-                        <div className="toolbar-actions">
-                          <button
-                            type="button"
-                            className="btn btn-secondary btn-sm"
+                        <div className="filter-actions-row">
+                          <s-button
+                            variant="secondary"
                             onClick={() => setExpandedJobId(isOpen ? null : job.id)}
                           >
                             {isOpen ? t(lang, 'btn_hide_diff') : t(lang, 'btn_inspect_snapshot')}
-                          </button>
+                          </s-button>
                           {job.status !== 'reverted' && (
-                            <button
-                              type="button"
-                              className="btn btn-danger btn-sm"
-                              disabled={busy}
-                              onClick={() => handleRevertJob(job.id)}
+                            <s-button
+                              variant="secondary"
+                              tone="critical"
+                              icon="undo"
+                              disabled={busy || undefined}
+                              onClick={() => void handleRevertJob(job.id)}
                             >
-                              <RotateCcw size={13} />
                               {t(lang, 'btn_rollback')}
-                            </button>
+                            </s-button>
                           )}
                         </div>
                       </div>
+
                       {job.errorMessage && (
-                        <div className="job-alert" role="alert">
-                          <AlertTriangle size={14} aria-hidden="true" />
-                          <span>{job.errorMessage}</span>
-                        </div>
+                        <s-banner tone="critical">{job.errorMessage}</s-banner>
                       )}
+
                       {isOpen && (
-                        <div className="table-scroll">
-                          <table className="data-table">
-                            <thead>
-                              <tr>
-                                <th>{t(lang, 'th_sku')}</th>
-                                <th>{t(lang, 'th_product')}</th>
-                                <th className="num">{t(lang, 'th_prior_price')}</th>
-                                <th className="num">{t(lang, 'th_applied_price')}</th>
-                                <th className="num">{t(lang, 'th_compare_at')}</th>
-                                <th className="num">{t(lang, 'th_prior_cost')}</th>
-                                <th className="num">{t(lang, 'th_applied_cost')}</th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {job.snapshots.map((s) => (
-                                <tr key={`${job.id}-${s.variantId}`}>
-                                  <td className="mono">{s.sku}</td>
-                                  <td>{s.productTitle}</td>
-                                  <td className="num mono">{fmtMoney(s.priorPrice)}</td>
-                                  <td className="num mono">{fmtMoney(s.nextPrice)}</td>
-                                  <td className="num mono">
+                        <s-table>
+                          <s-table-header-row>
+                            <s-table-header listSlot="primary">{t(lang, 'th_sku')}</s-table-header>
+                            <s-table-header>{t(lang, 'th_product')}</s-table-header>
+                            <s-table-header format="currency">
+                              {t(lang, 'th_prior_price')}
+                            </s-table-header>
+                            <s-table-header format="currency">
+                              {t(lang, 'th_applied_price')}
+                            </s-table-header>
+                            <s-table-header format="currency">
+                              {t(lang, 'th_compare_at')}
+                            </s-table-header>
+                            <s-table-header format="currency">
+                              {t(lang, 'th_prior_cost')}
+                            </s-table-header>
+                            <s-table-header format="currency">
+                              {t(lang, 'th_applied_cost')}
+                            </s-table-header>
+                          </s-table-header-row>
+                          <s-table-body>
+                            {job.snapshots.map((s) => (
+                              <s-table-row key={`${job.id}-${s.variantId}`}>
+                                <s-table-cell>
+                                  <span className="tabular">{s.sku}</span>
+                                </s-table-cell>
+                                <s-table-cell>{s.productTitle}</s-table-cell>
+                                <s-table-cell>
+                                  <span className="tabular">{fmtMoney(s.priorPrice)}</span>
+                                </s-table-cell>
+                                <s-table-cell>
+                                  <span className="tabular">{fmtMoney(s.nextPrice)}</span>
+                                </s-table-cell>
+                                <s-table-cell>
+                                  <span className="tabular">
                                     {s.priorCompareAtPrice === s.nextCompareAtPrice
                                       ? fmtMoney(s.nextCompareAtPrice)
-                                      : `${fmtMoney(s.priorCompareAtPrice)} → ${s.nextCompareAtPrice !== null ? fmtMoney(s.nextCompareAtPrice) : t(lang, 'clear_short')}`}
-                                  </td>
-                                  <td className="num mono">{fmtMoney(s.priorUnitCost)}</td>
-                                  <td className="num mono">{fmtMoney(s.nextUnitCost)}</td>
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        </div>
+                                      : `${fmtMoney(s.priorCompareAtPrice)} → ${
+                                          s.nextCompareAtPrice !== null
+                                            ? fmtMoney(s.nextCompareAtPrice)
+                                            : t(lang, 'clear_short')
+                                        }`}
+                                  </span>
+                                </s-table-cell>
+                                <s-table-cell>
+                                  <span className="tabular">{fmtMoney(s.priorUnitCost)}</span>
+                                </s-table-cell>
+                                <s-table-cell>
+                                  <span className="tabular">{fmtMoney(s.nextUnitCost)}</span>
+                                </s-table-cell>
+                              </s-table-row>
+                            ))}
+                          </s-table-body>
+                        </s-table>
                       )}
                     </div>
                   );
                 })}
               </div>
             )}
-          </section>
+          </s-section>
         )}
 
         {tab === 'billing' && (
-          <section className="panel">
-            <div className="panel-head">
-              <div>
-                <h2>{t(lang, 'billing_title')}</h2>
-                <p className="panel-sub">
-                  {t(lang, 'billing_sub')}{' '}
-                  <a href="mailto:support@inkbevel.com">support@inkbevel.com</a> ·{' '}
-                  <a href="https://inkbevel.com" target="_blank" rel="noopener noreferrer">
-                    inkbevel.com
-                  </a>
-                </p>
+          <div className="page-stack">
+            <s-section padding="base">
+              <div className="billing-toolbar">
+                <div>
+                  <s-text color="subdued">
+                    {t(lang, 'billing_sub')}{' '}
+                    <s-link href="mailto:support@inkbevel.com">support@inkbevel.com</s-link> ·{' '}
+                    <s-link href="https://inkbevel.com" target="_blank">
+                      inkbevel.com
+                    </s-link>
+                  </s-text>
+                </div>
+                <div className="filter-pills-row">
+                  <s-button
+                    variant={billingInterval === 'EVERY_30_DAYS' ? 'primary' : 'secondary'}
+                    onClick={() => setBillingInterval('EVERY_30_DAYS')}
+                  >
+                    {t(lang, 'bill_monthly')}
+                  </s-button>
+                  <s-button
+                    variant={billingInterval === 'ANNUAL' ? 'primary' : 'secondary'}
+                    onClick={() => setBillingInterval('ANNUAL')}
+                  >
+                    {t(lang, 'bill_annual')}
+                  </s-button>
+                </div>
               </div>
-              <div className="pills">
-                <button
-                  type="button"
-                  className={`pill ${billingInterval === 'EVERY_30_DAYS' ? 'is-active' : ''}`}
-                  onClick={() => setBillingInterval('EVERY_30_DAYS')}
-                >
-                  {t(lang, 'bill_monthly')}
-                </button>
-                <button
-                  type="button"
-                  className={`pill ${billingInterval === 'ANNUAL' ? 'is-active' : ''}`}
-                  onClick={() => setBillingInterval('ANNUAL')}
-                >
-                  {t(lang, 'bill_annual')}
-                </button>
-              </div>
-            </div>
+            </s-section>
 
-            <div className="panel-body">
-              <div className="billing-grid">
-                {plans.map((p) => {
-                  const isCurrent = audit?.plan === p.key;
-                  const price =
-                    billingInterval === 'ANNUAL' && p.annualPrice > 0
-                      ? `$${Math.round(p.annualPrice / 12)}`
-                      : `$${p.monthlyPrice}`;
-                  return (
-                    <article key={p.key} className={`plan-col ${isCurrent ? 'is-current' : ''}`}>
-                      <div>
-                        <div className="toolbar-actions" style={{ justifyContent: 'space-between' }}>
-                          <h3>{p.name}</h3>
-                          {isCurrent && (
-                            <span className="chip chip-brand">{t(lang, 'plan_current_chip')}</span>
-                          )}
-                        </div>
-                        <div className="plan-price-row">
-                          <span className="mono">{price}</span>
-                          <span>{t(lang, 'per_mo_suffix')}</span>
-                        </div>
-                        <p className="plan-billing-note">
-                          {p.key === 'free'
-                            ? t(lang, 'plan_free_note')
-                            : billingInterval === 'ANNUAL'
-                              ? t(lang, 'plan_annual_note', {
-                                  price: p.annualPrice.toLocaleString(),
-                                })
-                              : t(lang, 'plan_monthly_note', {
-                                  price: p.annualPrice.toLocaleString(),
-                                })}
-                        </p>
-                        <ul className="plan-list">
-                          {p.key === 'free' ? (
-                            <>
-                              <li>{t(lang, 'plan_f_1')}</li>
-                              <li>{t(lang, 'plan_f_2', { maxRules: p.maxRules })}</li>
-                              <li>{t(lang, 'plan_f_3')}</li>
-                              <li>{t(lang, 'plan_f_4')}</li>
-                              <li>{t(lang, 'plan_f_5')}</li>
-                            </>
-                          ) : (
-                            <>
-                              <li>
-                                {t(lang, 'plan_p_1', {
-                                  maxVariants: p.maxVariantsPerJob.toLocaleString(),
-                                })}
-                              </li>
-                              <li>{t(lang, 'plan_p_2', { maxRules: p.maxRules })}</li>
-                              <li>
-                                {t(lang, 'plan_p_3', { days: p.snapshotRetentionDays })}
-                              </li>
-                              <li>
-                                {p.allowAutoReprice
-                                  ? t(lang, 'plan_p_4_auto')
-                                  : t(lang, 'plan_p_4_manual')}
-                              </li>
-                              <li>
-                                {p.allowMultiMarket
-                                  ? t(lang, 'plan_p_5_mm')
-                                  : t(lang, 'plan_p_5_single')}
-                              </li>
-                            </>
-                          )}
-                        </ul>
-                      </div>
+            <div className="billing-grid">
+              {plans.map((p) => {
+                const isCurrent = audit?.plan === p.key;
+                const price =
+                  billingInterval === 'ANNUAL' && p.annualPrice > 0
+                    ? `$${Math.round(p.annualPrice / 12)}`
+                    : `$${p.monthlyPrice}`;
+                return (
+                  <article key={p.key} className={`plan-card ${isCurrent ? 'is-current' : ''}`}>
+                    <div className="plan-card-head">
+                      <h3 className="plan-card-name">{p.name}</h3>
+                      {isCurrent && (
+                        <s-badge tone="info">{t(lang, 'plan_current_chip')}</s-badge>
+                      )}
+                    </div>
+                    <div className="plan-price-row">
+                      <span className="plan-price-amount">{price}</span>
+                      <span className="plan-price-period">{t(lang, 'per_mo_suffix')}</span>
+                    </div>
+                    <p className="plan-note">
+                      {p.key === 'free'
+                        ? t(lang, 'plan_free_note')
+                        : billingInterval === 'ANNUAL'
+                          ? t(lang, 'plan_annual_note', {
+                              price: p.annualPrice.toLocaleString(),
+                            })
+                          : t(lang, 'plan_monthly_note', {
+                              price: p.annualPrice.toLocaleString(),
+                            })}
+                    </p>
+                    <ul className="plan-features">
                       {p.key === 'free' ? (
-                        <button type="button" className="btn btn-secondary" disabled>
-                          {isCurrent
-                            ? t(lang, 'btn_free_active')
-                            : t(lang, 'btn_free_included')}
-                        </button>
+                        <>
+                          <li>{t(lang, 'plan_f_1')}</li>
+                          <li>{t(lang, 'plan_f_2', { maxRules: p.maxRules })}</li>
+                          <li>{t(lang, 'plan_f_3')}</li>
+                          <li>{t(lang, 'plan_f_4')}</li>
+                          <li>{t(lang, 'plan_f_5')}</li>
+                        </>
                       ) : (
-                        <button
-                          type="button"
-                          className={`btn ${isCurrent ? 'btn-secondary' : 'btn-primary'}`}
-                          disabled={busy || isCurrent}
-                          onClick={() => handleSubscribe(p.key as BillingTier)}
+                        <>
+                          <li>
+                            {t(lang, 'plan_p_1', {
+                              maxVariants: p.maxVariantsPerJob.toLocaleString(),
+                            })}
+                          </li>
+                          <li>{t(lang, 'plan_p_2', { maxRules: p.maxRules })}</li>
+                          <li>{t(lang, 'plan_p_3', { days: p.snapshotRetentionDays })}</li>
+                          <li>
+                            {p.allowAutoReprice
+                              ? t(lang, 'plan_p_4_auto')
+                              : t(lang, 'plan_p_4_manual')}
+                          </li>
+                          <li>
+                            {p.allowMultiMarket
+                              ? t(lang, 'plan_p_5_mm')
+                              : t(lang, 'plan_p_5_single')}
+                          </li>
+                        </>
+                      )}
+                    </ul>
+                    <div className="plan-card-cta">
+                      {p.key === 'free' ? (
+                        <s-button variant="secondary" disabled>
+                          {isCurrent ? t(lang, 'btn_free_active') : t(lang, 'btn_free_included')}
+                        </s-button>
+                      ) : (
+                        <s-button
+                          variant={isCurrent ? 'secondary' : 'primary'}
+                          disabled={busy || isCurrent || undefined}
+                          onClick={() => void handleSubscribe(p.key as BillingTier)}
                         >
                           {isCurrent
                             ? t(lang, 'btn_current_plan')
                             : t(lang, 'btn_start_trial', { name: p.name })}
-                        </button>
+                        </s-button>
                       )}
-                    </article>
-                  );
-                })}
-              </div>
-            </div>
-          </section>
-        )}
-      </main>
-
-      {dryRunOpen && (
-        <div
-          className="modal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-label={t(lang, 'aria_confirm_reprice')}
-        >
-          <div className="modal-box">
-            <div className="panel-head">
-              <div>
-                <h2>{t(lang, 'modal_title', { count: selectedProposals.length })}</h2>
-                <p className="panel-sub">{t(lang, 'modal_sub')}</p>
-              </div>
-            </div>
-            <div className="modal-body">
-              <div className="table-scroll">
-                <table className="data-table" style={{ minWidth: 560 }}>
-                  <thead>
-                    <tr>
-                      <th>{t(lang, 'th_sku')}</th>
-                      <th>{t(lang, 'th_product')}</th>
-                      <th className="num">{t(lang, 'th_prior_price')}</th>
-                      <th className="num">{t(lang, 'th_new_price')}</th>
-                      <th className="num">{t(lang, 'th_compare_at')}</th>
-                      <th className="num">{t(lang, 'th_landed')}</th>
-                      <th className="num">{t(lang, 'th_new_margin')}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {selectedProposals.map((p) => (
-                      <tr key={p.variantId}>
-                        <td className="mono">{p.sku}</td>
-                        <td>
-                          {p.productTitle}
-                          {p.isCustom && (
-                            <span className="chip" style={{ marginLeft: 6 }}>
-                              {t(lang, 'chip_custom')}
-                            </span>
-                          )}
-                          {p.omnibusClamped && (
-                            <span className="status-pill status-omnibus" style={{ marginLeft: 6 }}>
-                              {t(lang, 'chip_omnibus_clamp')}
-                            </span>
-                          )}
-                        </td>
-                        <td className="num mono">{fmtMoney(p.priorPrice)}</td>
-                        <td className="num mono val-good">{fmtMoney(p.nextPrice)}</td>
-                        <td className="num mono">
-                          {p.omnibusClamped || p.priorCompareAtPrice !== p.nextCompareAtPrice
-                            ? `${fmtMoney(p.priorCompareAtPrice)} → ${p.nextCompareAtPrice !== null ? fmtMoney(p.nextCompareAtPrice) : t(lang, 'clear_short')}`
-                            : fmtMoney(p.nextCompareAtPrice)}
-                        </td>
-                        <td className="num mono">{fmtMoney(p.landedCost)}</td>
-                        <td className={`num mono ${p.belowFloor ? 'val-warn' : 'val-good'}`}>
-                          {formatPct(p.nextMarginPct)}
-                          {p.belowFloor && (
-                            <span className="inline-floor-warn" style={{ marginLeft: 6 }}>
-                              &lt;{p.targetFloorPct}%
-                            </span>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              {audit && audit.limits.maxVariantsPerJob <= 0 && (
-                <div className="banner banner-loss" style={{ marginTop: 12 }}>
-                  {t(lang, 'modal_free_warn')}
-                </div>
-              )}
-            </div>
-            <div className="modal-foot">
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => setDryRunOpen(false)}
-              >
-                {t(lang, 'btn_cancel')}
-              </button>
-              <button
-                type="button"
-                className="btn btn-primary"
-                disabled={busy || (audit !== null && audit.limits.maxVariantsPerJob <= 0)}
-                onClick={handleConfirmApply}
-              >
-                {t(lang, 'btn_snapshot_apply', { count: selectedProposals.length })}
-              </button>
+                    </div>
+                  </article>
+                );
+              })}
             </div>
           </div>
+        )}
+      </s-page>
+
+      <PolarisModal
+        open={dryRunOpen}
+        heading={t(lang, 'modal_title', { count: selectedProposals.length })}
+        size="large"
+        onClose={() => setDryRunOpen(false)}
+        secondaryActions={
+          <s-button
+            slot="secondary-actions"
+            variant="secondary"
+            onClick={() => setDryRunOpen(false)}
+          >
+            {t(lang, 'btn_cancel')}
+          </s-button>
+        }
+        primaryAction={
+          <s-button
+            slot="primary-action"
+            variant="primary"
+            disabled={
+              busy || (audit !== null && audit.limits.maxVariantsPerJob <= 0) || undefined
+            }
+            onClick={() => void handleConfirmApply()}
+          >
+            {t(lang, 'btn_snapshot_apply', { count: selectedProposals.length })}
+          </s-button>
+        }
+      >
+        <div className="page-stack">
+          <s-text color="subdued">{t(lang, 'modal_sub')}</s-text>
+          <s-table>
+            <s-table-header-row>
+              <s-table-header listSlot="primary">{t(lang, 'th_sku')}</s-table-header>
+              <s-table-header>{t(lang, 'th_product')}</s-table-header>
+              <s-table-header format="currency">{t(lang, 'th_prior_price')}</s-table-header>
+              <s-table-header format="currency">{t(lang, 'th_new_price')}</s-table-header>
+              <s-table-header format="currency">{t(lang, 'th_compare_at')}</s-table-header>
+              <s-table-header format="currency">{t(lang, 'th_landed')}</s-table-header>
+              <s-table-header format="numeric">{t(lang, 'th_new_margin')}</s-table-header>
+            </s-table-header-row>
+            <s-table-body>
+              {selectedProposals.map((p) => (
+                <s-table-row key={p.variantId}>
+                  <s-table-cell>
+                    <span className="tabular">{p.sku}</span>
+                  </s-table-cell>
+                  <s-table-cell>
+                    <div className="filter-pills-row">
+                      <span>{p.productTitle}</span>
+                      {p.isCustom && <s-badge tone="info">{t(lang, 'chip_custom')}</s-badge>}
+                      {p.omnibusClamped && (
+                        <s-badge tone="caution">{t(lang, 'chip_omnibus_clamp')}</s-badge>
+                      )}
+                    </div>
+                  </s-table-cell>
+                  <s-table-cell>
+                    <span className="tabular">{fmtMoney(p.priorPrice)}</span>
+                  </s-table-cell>
+                  <s-table-cell>
+                    <span className="tabular tone-success">{fmtMoney(p.nextPrice)}</span>
+                  </s-table-cell>
+                  <s-table-cell>
+                    <span className="tabular">
+                      {p.omnibusClamped || p.priorCompareAtPrice !== p.nextCompareAtPrice
+                        ? `${fmtMoney(p.priorCompareAtPrice)} → ${
+                            p.nextCompareAtPrice !== null
+                              ? fmtMoney(p.nextCompareAtPrice)
+                              : t(lang, 'clear_short')
+                          }`
+                        : fmtMoney(p.nextCompareAtPrice)}
+                    </span>
+                  </s-table-cell>
+                  <s-table-cell>
+                    <span className="tabular">{fmtMoney(p.landedCost)}</span>
+                  </s-table-cell>
+                  <s-table-cell>
+                    <span className={`tabular ${p.belowFloor ? 'tone-warning' : 'tone-success'}`}>
+                      {formatPct(p.nextMarginPct)}
+                      {p.belowFloor ? ` (<${p.targetFloorPct}%)` : ''}
+                    </span>
+                  </s-table-cell>
+                </s-table-row>
+              ))}
+            </s-table-body>
+          </s-table>
+          {audit && audit.limits.maxVariantsPerJob <= 0 && (
+            <s-banner tone="critical">{t(lang, 'modal_free_warn')}</s-banner>
+          )}
+        </div>
+      </PolarisModal>
+
+      {notice && (
+        <div
+          className={`floating-toast ${notice.kind === 'loss' ? 'is-error' : ''}`}
+          role="status"
+          aria-live="polite"
+        >
+          <span>{notice.text}</span>
+          <button
+            type="button"
+            className="floating-toast-close"
+            onClick={() => setNotice(null)}
+          >
+            {t(lang, 'btn_dismiss')}
+          </button>
         </div>
       )}
-    </div>
+    </>
   );
 }

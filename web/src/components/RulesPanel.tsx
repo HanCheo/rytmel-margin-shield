@@ -1,8 +1,13 @@
-import { Pencil, Plus, Save, Trash2, X } from 'lucide-react';
 import { useRef, useState, type FormEvent } from 'react';
 import { currencySymbol, formatCurrencyAmount, t, type Lang } from '../lib/i18n';
 import { defaultPaymentFeeFixed } from '../lib/landedCost';
 import type { CostRule, CostRuleScope, FxRates, PlanLimits, RoundingMode } from '../types';
+import {
+  PolarisCheckbox,
+  PolarisNumberField,
+  PolarisSelect,
+  PolarisTextField,
+} from './PolarisPrimitives';
 
 interface RulesPanelProps {
   lang: Lang;
@@ -15,6 +20,9 @@ interface RulesPanelProps {
 }
 
 const KEY_CURRENCIES = ['USD', 'EUR', 'GBP', 'CNY', 'JPY', 'CAD', 'AUD'];
+const SUPPLIER_CURRENCY_OPTIONS = ['USD', 'EUR', 'GBP', 'CNY', 'JPY', 'CAD', 'KRW', 'AUD'].map(
+  (code) => ({ value: code, label: code }),
+);
 
 export function RulesPanel({
   lang,
@@ -25,7 +33,7 @@ export function RulesPanel({
   onSaveRule,
   onDeleteRule,
 }: RulesPanelProps) {
-  const formPanelRef = useRef<HTMLElement | null>(null);
+  const formPanelRef = useRef<HTMLDivElement | null>(null);
   const [editingRuleId, setEditingRuleId] = useState<string | null>(null);
   const [editingEnabled, setEditingEnabled] = useState(true);
 
@@ -46,6 +54,20 @@ export function RulesPanel({
   const [targetMarginFloorPct, setTargetMarginFloorPct] = useState('35');
   const [rounding, setRounding] = useState<RoundingMode>('.99');
   const [autoApply, setAutoApply] = useState(false);
+
+  const scopeOptions = [
+    { value: 'vendor', label: t(lang, 'opt_vendor') },
+    { value: 'productType', label: t(lang, 'opt_product_type') },
+    { value: 'tag', label: t(lang, 'opt_tag') },
+    { value: 'all', label: t(lang, 'opt_global') },
+  ];
+
+  const roundingOptions = [
+    { value: '.99', label: '.99' },
+    { value: '.95', label: '.95' },
+    { value: '.00', label: '.00' },
+    { value: 'none', label: t(lang, 'opt_exact') },
+  ];
 
   function resetForm() {
     setEditingRuleId(null);
@@ -86,9 +108,8 @@ export function RulesPanel({
     formPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
-  async function handleSubmit(e: FormEvent) {
-    e.preventDefault();
-    if (!name.trim()) return;
+  async function submitRule() {
+    if (!name.trim() || busy) return;
     const overrideNum = fxRateOverride.trim() ? Number(fxRateOverride) : null;
     await onSaveRule({
       ...(editingRuleId ? { id: editingRuleId } : {}),
@@ -116,6 +137,11 @@ export function RulesPanel({
     resetForm();
   }
 
+  function handleFormSubmit(e: FormEvent) {
+    e.preventDefault();
+    void submitRule();
+  }
+
   async function handleDelete(ruleId: string) {
     if (editingRuleId === ruleId) {
       resetForm();
@@ -124,81 +150,75 @@ export function RulesPanel({
   }
 
   return (
-    <>
-      <section className="panel">
-        <div className="panel-head">
-          <div>
-            <h2>{t(lang, 'rules_title')}</h2>
-            <p className="panel-sub">
+    <div className="page-stack">
+      <s-section padding="none">
+        <div className="fx-bar" aria-label={t(lang, 'aria_fx_rates')}>
+          <div className="fx-rates-list">
+            <span>
               {t(lang, 'rules_sub', {
                 used: rules.length,
                 max: limits.maxRules,
                 plan: limits.name,
               })}
-            </p>
+            </span>
+            <span>
+              {t(lang, 'fx_base')} <strong>{fx.base}</strong>
+            </span>
+            {KEY_CURRENCIES.filter((code) => code !== fx.base.toUpperCase())
+              .slice(0, 6)
+              .map((code) => (
+                <span key={code}>
+                  {code}: <strong>{fx.rates[code] ? fx.rates[code].toFixed(3) : '—'}</strong>
+                </span>
+              ))}
           </div>
-          <span className="chip">
+          <s-badge tone={fx.source === 'frankfurter' ? 'success' : 'neutral'}>
             {fx.source === 'frankfurter'
               ? t(lang, 'fx_live', { date: fx.date })
               : t(lang, 'fx_fallback', { date: fx.date })}
-          </span>
+          </s-badge>
         </div>
 
-        <div className="fx-strip" aria-label={t(lang, 'aria_fx_rates')}>
-          <span className="fx-item">
-            {t(lang, 'fx_base')} <strong>{fx.base}</strong>
-          </span>
-          {KEY_CURRENCIES.filter((code) => code !== fx.base.toUpperCase())
-            .slice(0, 6)
-            .map((code) => (
-              <span key={code} className="fx-item mono">
-                {code}: <strong>{fx.rates[code] ? fx.rates[code].toFixed(3) : '—'}</strong>
-              </span>
-            ))}
-        </div>
-
-        <div className="table-scroll">
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>{t(lang, 'th_rule_name')}</th>
-                <th>{t(lang, 'th_scope')}</th>
-                <th>{t(lang, 'th_currency_fx')}</th>
-                <th className="num">{t(lang, 'th_duty_pct')}</th>
-                <th className="num">{t(lang, 'th_freight')}</th>
-                <th className="num">{t(lang, 'th_floor_pct')}</th>
-                <th>{t(lang, 'th_rounding')}</th>
-                <th>{t(lang, 'th_auto_reprice')}</th>
-                <th className="num">{t(lang, 'th_actions')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rules.map((rule) => {
-                const isEditing = editingRuleId === rule.id;
-                return (
-                  <tr key={rule.id} className={isEditing ? 'row-editing' : undefined}>
-                    <td>
-                      <div className="sku-title">
-                        {rule.name}
-                        {!rule.enabled && (
-                          <span className="sku-sub"> {t(lang, 'rule_disabled_tag')}</span>
-                        )}
-                      </div>
-                    </td>
-                    <td>
-                      <span className="chip">
-                        {t(
-                          lang,
-                          `scope_${rule.scopeType}` as
-                            | 'scope_all'
-                            | 'scope_vendor'
-                            | 'scope_productType'
-                            | 'scope_tag',
-                        )}
-                        : {rule.scopeValue}
-                      </span>
-                    </td>
-                    <td className="mono">
+        <s-table>
+          <s-table-header-row>
+            <s-table-header listSlot="primary">{t(lang, 'th_rule_name')}</s-table-header>
+            <s-table-header>{t(lang, 'th_scope')}</s-table-header>
+            <s-table-header>{t(lang, 'th_currency_fx')}</s-table-header>
+            <s-table-header format="numeric">{t(lang, 'th_duty_pct')}</s-table-header>
+            <s-table-header format="currency">{t(lang, 'th_freight')}</s-table-header>
+            <s-table-header format="numeric">{t(lang, 'th_floor_pct')}</s-table-header>
+            <s-table-header>{t(lang, 'th_rounding')}</s-table-header>
+            <s-table-header>{t(lang, 'th_auto_reprice')}</s-table-header>
+            <s-table-header format="numeric">{t(lang, 'th_actions')}</s-table-header>
+          </s-table-header-row>
+          <s-table-body>
+            {rules.map((rule) => {
+              const isEditing = editingRuleId === rule.id;
+              return (
+                <s-table-row key={rule.id}>
+                  <s-table-cell>
+                    <div className="cell-stack">
+                      <span className="cell-primary">{rule.name}</span>
+                      {!rule.enabled && (
+                        <span className="cell-sub">{t(lang, 'rule_disabled_tag')}</span>
+                      )}
+                    </div>
+                  </s-table-cell>
+                  <s-table-cell>
+                    <s-badge tone="neutral">
+                      {t(
+                        lang,
+                        `scope_${rule.scopeType}` as
+                          | 'scope_all'
+                          | 'scope_vendor'
+                          | 'scope_productType'
+                          | 'scope_tag',
+                      )}
+                      : {rule.scopeValue}
+                    </s-badge>
+                  </s-table-cell>
+                  <s-table-cell>
+                    <span className="tabular">
                       {rule.supplierCurrency}
                       {rule.fxRateOverride !== null
                         ? ` (×${rule.fxRateOverride.toFixed(2)})`
@@ -206,297 +226,243 @@ export function RulesPanel({
                       {rule.fxBufferPct > 0
                         ? ` +${rule.fxBufferPct}% ${t(lang, 'rule_buf_tag')}`
                         : ''}
-                    </td>
-                    <td className="num mono">{rule.dutyPct.toFixed(1)}%</td>
-                    <td className="num mono">
+                    </span>
+                  </s-table-cell>
+                  <s-table-cell>
+                    <span className="tabular">{rule.dutyPct.toFixed(1)}%</span>
+                  </s-table-cell>
+                  <s-table-cell>
+                    <span className="tabular">
                       {formatCurrencyAmount(rule.freightFixed, fx.base)}
                       {rule.freightPct > 0 ? ` + ${rule.freightPct}%` : ''}
-                    </td>
-                    <td className="num mono">{rule.targetMarginFloorPct.toFixed(1)}%</td>
-                    <td className="mono">
+                    </span>
+                  </s-table-cell>
+                  <s-table-cell>
+                    <span className="tabular">{rule.targetMarginFloorPct.toFixed(1)}%</span>
+                  </s-table-cell>
+                  <s-table-cell>
+                    <span className="tabular">
                       {rule.rounding === 'none' ? t(lang, 'opt_exact') : rule.rounding}
-                    </td>
-                    <td>
-                      <span className={`status-pill ${rule.autoApply ? 'status-applied' : 'status-reverted'}`}>
-                        {rule.autoApply
-                          ? t(lang, 'rule_scheduled')
-                          : t(lang, 'rule_manual_queue')}
-                      </span>
-                    </td>
-                    <td className="num">
-                      <div className="toolbar-actions" style={{ justifyContent: 'flex-end' }}>
-                        <button
-                          type="button"
-                          className={`btn btn-sm ${isEditing ? 'btn-primary' : 'btn-secondary'}`}
-                          disabled={busy}
-                          onClick={() => startEdit(rule)}
-                        >
-                          <Pencil size={13} />
-                          {t(lang, 'btn_edit')}
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm"
-                          disabled={busy}
-                          onClick={() => {
-                            const nextEnabled = !rule.enabled;
-                            if (editingRuleId === rule.id) {
-                              setEditingEnabled(nextEnabled);
-                            }
-                            void onSaveRule({
-                              ...rule,
-                              enabled: nextEnabled,
-                            });
-                          }}
-                        >
-                          {rule.enabled ? t(lang, 'btn_disable') : t(lang, 'btn_enable')}
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-danger btn-sm"
-                          disabled={busy}
-                          aria-label={t(lang, 'aria_delete_rule', { name: rule.name })}
-                          onClick={() => void handleDelete(rule.id)}
-                        >
-                          <Trash2 size={14} />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-              {rules.length === 0 && (
-                <tr>
-                  <td colSpan={9} className="empty-state">
-                    {t(lang, 'rules_empty')}
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      </section>
+                    </span>
+                  </s-table-cell>
+                  <s-table-cell>
+                    <s-badge tone={rule.autoApply ? 'success' : 'neutral'}>
+                      {rule.autoApply
+                        ? t(lang, 'rule_scheduled')
+                        : t(lang, 'rule_manual_queue')}
+                    </s-badge>
+                  </s-table-cell>
+                  <s-table-cell>
+                    <div className="filter-actions-row">
+                      <s-button
+                        variant={isEditing ? 'primary' : 'secondary'}
+                        icon="edit"
+                        disabled={busy || undefined}
+                        onClick={() => startEdit(rule)}
+                      >
+                        {t(lang, 'btn_edit')}
+                      </s-button>
+                      <s-button
+                        variant="secondary"
+                        disabled={busy || undefined}
+                        onClick={() => {
+                          const nextEnabled = !rule.enabled;
+                          if (editingRuleId === rule.id) {
+                            setEditingEnabled(nextEnabled);
+                          }
+                          void onSaveRule({
+                            ...rule,
+                            enabled: nextEnabled,
+                          });
+                        }}
+                      >
+                        {rule.enabled ? t(lang, 'btn_disable') : t(lang, 'btn_enable')}
+                      </s-button>
+                      <s-button
+                        variant="secondary"
+                        tone="critical"
+                        icon="delete"
+                        disabled={busy || undefined}
+                        accessibilityLabel={t(lang, 'aria_delete_rule', { name: rule.name })}
+                        onClick={() => void handleDelete(rule.id)}
+                      />
+                    </div>
+                  </s-table-cell>
+                </s-table-row>
+              );
+            })}
+            {rules.length === 0 && (
+              <s-table-row>
+                <s-table-cell>
+                  <div className="empty-cell-msg">{t(lang, 'rules_empty')}</div>
+                </s-table-cell>
+              </s-table-row>
+            )}
+          </s-table-body>
+        </s-table>
+      </s-section>
 
-      <section ref={formPanelRef} className={`panel ${editingRuleId ? 'panel-editing' : ''}`}>
-        <div className="panel-head">
-          <div>
-            <h2>
-              {editingRuleId
-                ? t(lang, 'rule_form_edit_title')
-                : t(lang, 'rule_form_add_title')}
-            </h2>
-            <p className="panel-sub">
-              {editingRuleId
-                ? t(lang, 'rule_form_edit_sub', {
-                    name: name || 'rule',
-                    state: editingEnabled
-                      ? t(lang, 'state_enabled')
-                      : t(lang, 'state_disabled'),
-                  })
-                : t(lang, 'rule_form_add_sub')}
-            </p>
-          </div>
+      <div ref={formPanelRef}>
+        <s-section
+          heading={
+            editingRuleId ? t(lang, 'rule_form_edit_title') : t(lang, 'rule_form_add_title')
+          }
+          subheading={
+            editingRuleId
+              ? t(lang, 'rule_form_edit_sub', {
+                  name: name || 'rule',
+                  state: editingEnabled ? t(lang, 'state_enabled') : t(lang, 'state_disabled'),
+                })
+              : t(lang, 'rule_form_add_sub')
+          }
+        >
           {editingRuleId && (
-            <button type="button" className="btn btn-secondary btn-sm" onClick={resetForm}>
-              <X size={14} />
+            <s-button
+              slot="secondary-actions"
+              variant="secondary"
+              icon="x-circle"
+              onClick={resetForm}
+            >
               {t(lang, 'btn_cancel_edit')}
-            </button>
+            </s-button>
           )}
-        </div>
-        <form onSubmit={handleSubmit} className="panel-body">
-          <div className="controls-row" style={{ padding: 0, border: 0, background: 'transparent' }}>
-            <div className="field">
-              <label htmlFor="rule-name">{t(lang, 'lbl_rule_name')}</label>
-              <input
+          <form onSubmit={handleFormSubmit} className="page-stack">
+            <div className="form-grid">
+              <PolarisTextField
                 id="rule-name"
+                label={t(lang, 'lbl_rule_name')}
                 required
                 placeholder={t(lang, 'ph_rule_name')}
                 value={name}
-                onChange={(e) => setName(e.target.value)}
+                onChange={setName}
               />
-            </div>
-            <div className="field">
-              <label htmlFor="rule-scope-type">{t(lang, 'lbl_scope_type')}</label>
-              <select
+              <PolarisSelect
                 id="rule-scope-type"
+                label={t(lang, 'lbl_scope_type')}
                 value={scopeType}
-                onChange={(e) => setScopeType(e.target.value as CostRuleScope)}
-              >
-                <option value="vendor">{t(lang, 'opt_vendor')}</option>
-                <option value="productType">{t(lang, 'opt_product_type')}</option>
-                <option value="tag">{t(lang, 'opt_tag')}</option>
-                <option value="all">{t(lang, 'opt_global')}</option>
-              </select>
-            </div>
-            <div className="field">
-              <label htmlFor="rule-scope-val">{t(lang, 'lbl_scope_val')}</label>
-              <input
+                options={scopeOptions}
+                onChange={(v) => setScopeType(v as CostRuleScope)}
+              />
+              <PolarisTextField
                 id="rule-scope-val"
+                label={t(lang, 'lbl_scope_val')}
                 disabled={scopeType === 'all'}
                 placeholder={scopeType === 'all' ? '*' : t(lang, 'ph_scope_val')}
                 value={scopeType === 'all' ? '*' : scopeValue}
-                onChange={(e) => setScopeValue(e.target.value)}
+                onChange={setScopeValue}
               />
-            </div>
-            <div className="field">
-              <label htmlFor="rule-currency">{t(lang, 'lbl_supplier_currency')}</label>
-              <select
+              <PolarisSelect
                 id="rule-currency"
+                label={t(lang, 'lbl_supplier_currency')}
                 value={supplierCurrency}
-                onChange={(e) => setSupplierCurrency(e.target.value)}
-              >
-                <option value="USD">USD</option>
-                <option value="EUR">EUR</option>
-                <option value="GBP">GBP</option>
-                <option value="CNY">CNY</option>
-                <option value="JPY">JPY</option>
-                <option value="CAD">CAD</option>
-                <option value="KRW">KRW</option>
-                <option value="AUD">AUD</option>
-              </select>
-            </div>
-            <div className="field">
-              <label htmlFor="rule-fx">{t(lang, 'lbl_fx_override')}</label>
-              <input
+                options={SUPPLIER_CURRENCY_OPTIONS}
+                onChange={setSupplierCurrency}
+              />
+              <PolarisNumberField
                 id="rule-fx"
-                type="number"
-                step="any"
-                min="0.000001"
+                label={t(lang, 'lbl_fx_override')}
+                min={0.000001}
+                step={0.01}
                 placeholder={t(lang, 'ph_live_fx')}
                 value={fxRateOverride}
-                onChange={(e) => setFxRateOverride(e.target.value)}
+                onChange={setFxRateOverride}
               />
-            </div>
-            <div className="field">
-              <label htmlFor="rule-fx-buffer">{t(lang, 'lbl_fx_buffer')}</label>
-              <input
+              <PolarisNumberField
                 id="rule-fx-buffer"
-                type="number"
-                step="0.5"
-                min="0"
-                max="50"
+                label={t(lang, 'lbl_fx_buffer')}
+                min={0}
+                max={50}
+                step={0.5}
                 value={fxBufferPct}
-                onChange={(e) => setFxBufferPct(e.target.value)}
+                onChange={setFxBufferPct}
               />
-            </div>
-            <div className="field">
-              <label htmlFor="rule-duty">{t(lang, 'lbl_duty')}</label>
-              <input
+              <PolarisNumberField
                 id="rule-duty"
-                type="number"
-                step="0.5"
-                min="0"
-                max="200"
+                label={t(lang, 'lbl_duty')}
+                min={0}
+                max={200}
+                step={0.5}
                 value={dutyPct}
-                onChange={(e) => setDutyPct(e.target.value)}
+                onChange={setDutyPct}
               />
-            </div>
-            <div className="field">
-              <label htmlFor="rule-freight">
-                {t(lang, 'lbl_freight_fixed', { sym: currencySymbol(fx.base) })}
-              </label>
-              <input
+              <PolarisNumberField
                 id="rule-freight"
-                type="number"
-                step="0.25"
-                min="0"
+                label={t(lang, 'lbl_freight_fixed', { sym: currencySymbol(fx.base) })}
+                min={0}
+                step={0.25}
                 value={freightFixed}
-                onChange={(e) => setFreightFixed(e.target.value)}
+                onChange={setFreightFixed}
               />
-            </div>
-            <div className="field">
-              <label htmlFor="rule-freight-pct">{t(lang, 'lbl_freight_pct')}</label>
-              <input
+              <PolarisNumberField
                 id="rule-freight-pct"
-                type="number"
-                step="0.5"
-                min="0"
+                label={t(lang, 'lbl_freight_pct')}
+                min={0}
+                step={0.5}
                 value={freightPct}
-                onChange={(e) => setFreightPct(e.target.value)}
+                onChange={setFreightPct}
               />
-            </div>
-            <div className="field">
-              <label htmlFor="rule-fee-pct">{t(lang, 'lbl_fee_pct')}</label>
-              <input
+              <PolarisNumberField
                 id="rule-fee-pct"
-                type="number"
-                step="0.1"
-                min="0"
-                max="25"
+                label={t(lang, 'lbl_fee_pct')}
+                min={0}
+                max={25}
+                step={0.1}
                 value={paymentFeePct}
-                onChange={(e) => setPaymentFeePct(e.target.value)}
+                onChange={setPaymentFeePct}
               />
-            </div>
-            <div className="field">
-              <label htmlFor="rule-fee-fixed">
-                {t(lang, 'lbl_fee_fixed', { sym: currencySymbol(fx.base) })}
-              </label>
-              <input
+              <PolarisNumberField
                 id="rule-fee-fixed"
-                type="number"
-                step="0.05"
-                min="0"
+                label={t(lang, 'lbl_fee_fixed', { sym: currencySymbol(fx.base) })}
+                min={0}
+                step={0.05}
                 value={paymentFeeFixed}
-                onChange={(e) => setPaymentFeeFixed(e.target.value)}
+                onChange={setPaymentFeeFixed}
               />
-            </div>
-            <div className="field">
-              <label htmlFor="rule-floor">{t(lang, 'lbl_floor')}</label>
-              <input
+              <PolarisNumberField
                 id="rule-floor"
-                type="number"
-                step="1"
-                min="0"
-                max="90"
+                label={t(lang, 'lbl_floor')}
+                min={0}
+                max={90}
+                step={1}
                 value={targetMarginFloorPct}
-                onChange={(e) => setTargetMarginFloorPct(e.target.value)}
+                onChange={setTargetMarginFloorPct}
+              />
+              <PolarisSelect
+                id="rule-rounding"
+                label={t(lang, 'lbl_rounding')}
+                value={rounding}
+                options={roundingOptions}
+                onChange={(v) => setRounding(v as RoundingMode)}
               />
             </div>
-            <div className="field">
-              <label htmlFor="rule-rounding">{t(lang, 'lbl_rounding')}</label>
-              <select
-                id="rule-rounding"
-                value={rounding}
-                onChange={(e) => setRounding(e.target.value as RoundingMode)}
-              >
-                <option value=".99">.99</option>
-                <option value=".95">.95</option>
-                <option value=".00">.00</option>
-                <option value="none">{t(lang, 'opt_exact')}</option>
-              </select>
-            </div>
-          </div>
 
-          <div
-            className="toolbar-actions"
-            style={{ justifyContent: 'space-between', marginTop: 14 }}
-          >
-            <label className="check-field">
-              <input
-                type="checkbox"
+            <div className="table-filters-bottom">
+              <PolarisCheckbox
+                id="rule-auto-apply"
+                label={`${t(lang, 'lbl_auto_apply')}${!limits.allowAutoReprice ? t(lang, 'lbl_auto_apply_gate') : ''}`}
                 checked={autoApply}
                 disabled={!limits.allowAutoReprice}
-                onChange={(e) => setAutoApply(e.target.checked)}
+                onChange={setAutoApply}
               />
-              <span>
-                {t(lang, 'lbl_auto_apply')}
-                {!limits.allowAutoReprice ? t(lang, 'lbl_auto_apply_gate') : ''}
-              </span>
-            </label>
-            <div className="toolbar-actions">
-              {editingRuleId && (
-                <button type="button" className="btn btn-secondary" onClick={resetForm}>
-                  {t(lang, 'btn_cancel_edit')}
-                </button>
-              )}
-              <button type="submit" className="btn btn-primary" disabled={busy || !name.trim()}>
-                {editingRuleId ? <Save size={15} /> : <Plus size={15} />}
-                {editingRuleId ? t(lang, 'btn_save_changes') : t(lang, 'btn_save_rule')}
-              </button>
+              <div className="filter-actions-row">
+                {editingRuleId && (
+                  <s-button variant="secondary" onClick={resetForm}>
+                    {t(lang, 'btn_cancel_edit')}
+                  </s-button>
+                )}
+                <s-button
+                  variant="primary"
+                  icon={editingRuleId ? 'save' : 'plus'}
+                  disabled={busy || !name.trim() || undefined}
+                  onClick={() => void submitRule()}
+                >
+                  {editingRuleId ? t(lang, 'btn_save_changes') : t(lang, 'btn_save_rule')}
+                </s-button>
+              </div>
             </div>
-          </div>
-        </form>
-      </section>
-    </>
+          </form>
+        </s-section>
+      </div>
+    </div>
   );
 }

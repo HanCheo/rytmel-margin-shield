@@ -1,4 +1,3 @@
-import { Download, Globe, Lock } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { formatCurrencyAmount, formatPct, t, type Lang } from '../lib/i18n';
 import {
@@ -9,6 +8,12 @@ import {
   roundMoney,
 } from '../lib/landedCost';
 import type { CostRule, FxRates, MarginEvaluation, PlanLimits, RoundingMode } from '../types';
+import {
+  PolarisNumberField,
+  PolarisSearchField,
+  PolarisSelect,
+  ProductThumbnail,
+} from './PolarisPrimitives';
 
 interface MarketConfig {
   code: 'US' | 'EU' | 'UK' | 'JP' | 'CA';
@@ -116,10 +121,6 @@ function formatLocalPrice(value: number | null, market: MarketConfig): string {
   );
 }
 
-function applyMarketRounding(rawLocal: number, mode: RoundingMode, decimals: 0 | 2): number {
-  return applyRounding(rawLocal, mode, decimals);
-}
-
 function computeMarketMarginPct(
   grossUsd: number,
   landedUsd: number,
@@ -149,7 +150,7 @@ function solveLocalSafePrice(params: {
   if (!Number.isFinite(denom) || denom <= 0.01) return null;
   const rawGrossUsd = (landedUsd + feeFixed) / denom;
   const rawLocal = rawGrossUsd * fxRate;
-  let roundedLocal = applyMarketRounding(rawLocal, rounding, decimals);
+  let roundedLocal = applyRounding(rawLocal, rounding, decimals);
 
   const checkMargin = computeMarketMarginPct(
     roundedLocal / fxRate,
@@ -189,7 +190,6 @@ export function MarketsPanel({
   const [search, setSearch] = useState('');
 
   const ruleById = useMemo(() => new Map(rules.map((r) => [r.id, r])), [rules]);
-
   const activeMarket = useMemo(
     () => markets.find((m) => m.code === activeCode) ?? markets[0],
     [markets, activeCode],
@@ -261,7 +261,7 @@ export function MarketsPanel({
         avgLiftPct: needReprice > 0 ? totalLiftPct / needReprice : 0,
       };
     });
-  }, [markets, evaluations, ruleById, fx]);
+  }, [markets, evaluations, ruleById, fx, storeCurrency, storeDecimals]);
 
   const rows = useMemo(() => {
     const fxRate = getFxRate(activeMarket.currency);
@@ -287,7 +287,6 @@ export function MarketsPanel({
         );
         const marketLandedLocal = roundCurrency(marketLandedUsd * fxRate, activeMarket.decimals);
         const currentLocal = roundCurrency(ev.variant.price * fxRate, activeMarket.decimals);
-
         const currentMarginPct = computeMarketMarginPct(
           ev.variant.price,
           marketLandedUsd,
@@ -295,7 +294,6 @@ export function MarketsPanel({
           feePct,
           feeFixed,
         );
-
         const solvedLocal = solveLocalSafePrice({
           landedUsd: marketLandedUsd,
           floorPct: ev.targetFloorPct,
@@ -351,10 +349,17 @@ export function MarketsPanel({
         };
       })
       .sort((a, b) => a.currentMarginPct - b.currentMarginPct);
-  }, [evaluations, activeMarket, ruleById, fx, search]);
+  }, [evaluations, activeMarket, ruleById, fx, search, storeCurrency, storeDecimals]);
 
   const activeFxRate = getFxRate(activeMarket.currency);
   const mathImpossible = useMemo(() => rows.some((r) => r.unsolvable), [rows]);
+
+  const roundingOptions = [
+    { value: '.99', label: activeMarket.decimals === 0 ? t(lang, 'opt_jpy_99') : '.99' },
+    { value: '.95', label: activeMarket.decimals === 0 ? t(lang, 'opt_jpy_95') : '.95' },
+    { value: '.00', label: activeMarket.decimals === 0 ? t(lang, 'opt_jpy_00') : '.00' },
+    { value: 'none', label: t(lang, 'opt_exact') },
+  ];
 
   function handleExportCsv() {
     if (!limits.allowMultiMarket) return;
@@ -418,232 +423,229 @@ export function MarketsPanel({
   }
 
   return (
-    <section className="panel">
-      <div className="panel-head">
-        <div>
-          <h2>{t(lang, 'markets_title')}</h2>
-          <p className="panel-sub">{t(lang, 'markets_sub', { date: fx.date })}</p>
-        </div>
-        <div className="toolbar-actions">
-          <span className="chip">
-            <Globe size={13} />
-            1 {storeCurrency} = {activeFxRate.toFixed(activeMarket.decimals === 0 ? 2 : 4)}{' '}
-            {activeMarket.currency}
-          </span>
-          <button
-            type="button"
-            className="btn btn-primary btn-sm"
-            disabled={!limits.allowMultiMarket || rows.length === 0}
-            onClick={handleExportCsv}
-          >
-            {limits.allowMultiMarket ? <Download size={14} /> : <Lock size={14} />}
-            {t(lang, 'btn_download_market_csv', { code: activeMarket.code })}
-          </button>
-        </div>
-      </div>
-
+    <div className="page-stack">
       {!limits.allowMultiMarket && (
-        <div className="market-gate-bar">
-          <div className="market-gate-copy">
-            <Lock size={15} />
-            <span>{t(lang, 'markets_gate_text')}</span>
-          </div>
-          <div className="toolbar-actions">
-            {mode === 'demo' && (
-              <button
-                type="button"
-                className="btn btn-primary btn-sm"
-                disabled={busy}
-                onClick={() => void onSwitchToMultiMarket()}
-              >
-                <Globe size={13} />
-                {t(lang, 'btn_switch_multimarket')}
-              </button>
-            )}
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              onClick={onOpenBilling}
+        <s-banner tone="info" heading={t(lang, 'markets_gate_text')}>
+          {mode === 'demo' && (
+            <s-button
+              slot="secondary-actions"
+              variant="primary"
+              icon="globe"
+              disabled={busy || undefined}
+              onClick={() => void onSwitchToMultiMarket()}
             >
-              {t(lang, 'btn_view_billing')}
-            </button>
-          </div>
-        </div>
+              {t(lang, 'btn_switch_multimarket')}
+            </s-button>
+          )}
+          <s-button slot="secondary-actions" variant="secondary" onClick={onOpenBilling}>
+            {t(lang, 'btn_view_billing')}
+          </s-button>
+        </s-banner>
       )}
 
-      <div className="market-strip" role="tablist" aria-label={t(lang, 'aria_select_market')}>
-        {marketSummaries.map(({ market, fxRate, needReprice, avgLiftPct }) => {
-          const isActive = market.code === activeMarket.code;
-          const marketLabel = t(lang, `mkt_${market.code}` as 'mkt_US' | 'mkt_EU' | 'mkt_UK' | 'mkt_JP' | 'mkt_CA');
-          return (
-            <button
-              key={market.code}
-              type="button"
-              role="tab"
-              aria-selected={isActive}
-              className={`market-tab ${isActive ? 'is-active' : ''}`}
-              onClick={() => setActiveCode(market.code)}
-            >
-              <div className="market-tab-top">
-                <span className="market-tab-name">{marketLabel}</span>
-                <span className="market-tab-currency mono">{market.currency}</span>
-              </div>
-              <div className="market-tab-meta mono">
-                {t(lang, 'fx_short')} {fxRate.toFixed(market.decimals === 0 ? 1 : 3)} · VAT {market.vatPct}% · +{market.dutySurchargePct}% {t(lang, 'duty_meta')}
-              </div>
-              <div className="market-tab-foot">
-                <span className={needReprice > 0 ? 'val-warn mono' : 'val-good mono'}>
-                  {t(lang, 'market_need_lift', { count: needReprice })}
-                </span>
-                {needReprice > 0 && (
-                  <span className="sku-sub mono">
-                    {t(lang, 'market_avg_lift', { pct: avgLiftPct.toFixed(1) })}
-                  </span>
-                )}
-              </div>
-            </button>
-          );
-        })}
-      </div>
+      <s-section heading={t(lang, 'markets_title')} subheading={t(lang, 'markets_sub', { date: fx.date })}>
+        <s-badge slot="accessory" tone="neutral">
+          1 {storeCurrency} = {activeFxRate.toFixed(activeMarket.decimals === 0 ? 2 : 4)}{' '}
+          {activeMarket.currency}
+        </s-badge>
+        <s-button
+          slot="primary-action"
+          variant="primary"
+          icon={limits.allowMultiMarket ? 'download' : 'lock'}
+          disabled={!limits.allowMultiMarket || rows.length === 0 || undefined}
+          onClick={handleExportCsv}
+        >
+          {t(lang, 'btn_download_market_csv', { code: activeMarket.code })}
+        </s-button>
 
-      <div className="controls-row" aria-label={t(lang, 'aria_market_params')}>
-        <div className="field">
-          <label htmlFor="mkt-vat">{t(lang, 'lbl_vat')}</label>
-          <input
-            id="mkt-vat"
-            type="number"
-            step="0.5"
-            min="0"
-            max="40"
-            value={activeMarket.vatPct}
-            onChange={(e) =>
-              updateActiveMarket({ vatPct: Math.max(0, Number(e.target.value) || 0) })
-            }
-          />
-        </div>
-        <div className="field">
-          <label htmlFor="mkt-duty">{t(lang, 'lbl_duty_surcharge')}</label>
-          <input
-            id="mkt-duty"
-            type="number"
-            step="0.5"
-            min="0"
-            max="100"
-            value={activeMarket.dutySurchargePct}
-            onChange={(e) =>
-              updateActiveMarket({ dutySurchargePct: Math.max(0, Number(e.target.value) || 0) })
-            }
-          />
-        </div>
-        <div className="field">
-          <label htmlFor="mkt-rounding">
-            {t(lang, 'lbl_local_rounding', { currency: activeMarket.currency })}
-          </label>
-          <select
-            id="mkt-rounding"
-            value={activeMarket.rounding}
-            onChange={(e) => updateActiveMarket({ rounding: e.target.value as RoundingMode })}
-          >
-            <option value=".99">{activeMarket.decimals === 0 ? t(lang, 'opt_jpy_99') : '.99'}</option>
-            <option value=".95">{activeMarket.decimals === 0 ? t(lang, 'opt_jpy_95') : '.95'}</option>
-            <option value=".00">{activeMarket.decimals === 0 ? t(lang, 'opt_jpy_00') : '.00'}</option>
-            <option value="none">{t(lang, 'opt_exact')}</option>
-          </select>
-        </div>
-        <div className="field">
-          <label htmlFor="mkt-search">{t(lang, 'lbl_filter_skus')}</label>
-          <input
-            id="mkt-search"
-            type="search"
-            placeholder={t(lang, 'ph_filter_skus')}
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-        </div>
-      </div>
-
-      {mathImpossible && (
-        <div className="panel-body" style={{ paddingBottom: 0 }}>
-          <div className="banner banner-loss">{t(lang, 'markets_math_impossible')}</div>
-        </div>
-      )}
-
-      <div className="table-scroll">
-        <table className="data-table">
-          <thead>
-            <tr>
-              <th>{t(lang, 'th_sku_product')}</th>
-              <th className="num">{t(lang, 'th_local_landed')}</th>
-              <th className="num">{t(lang, 'th_current_local')}</th>
-              <th className="num">{t(lang, 'th_market_margin')}</th>
-              <th className="num">{t(lang, 'th_target_floor')}</th>
-              <th className="num">{t(lang, 'th_market_safe')}</th>
-              <th className="num">{t(lang, 'th_new_margin')}</th>
-              <th>{t(lang, 'th_status')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r) => {
-              const marginClass =
-                r.status === 'loss'
-                  ? 'val-loss'
-                  : r.status === 'below_floor'
-                    ? 'val-warn'
-                    : 'val-good';
+        <div className="page-stack">
+          <div className="market-cards-grid" role="tablist" aria-label={t(lang, 'aria_select_market')}>
+            {marketSummaries.map(({ market, fxRate, needReprice, avgLiftPct }) => {
+              const isActive = market.code === activeMarket.code;
+              const marketLabel = t(
+                lang,
+                `mkt_${market.code}` as 'mkt_US' | 'mkt_EU' | 'mkt_UK' | 'mkt_JP' | 'mkt_CA',
+              );
               return (
-                <tr key={`${activeMarket.code}-${r.ev.variant.variantId}`}>
-                  <td>
-                    <div className="sku-title">
-                      <span className="mono">{r.ev.variant.sku}</span> · {r.ev.variant.productTitle}
+                <button
+                  key={market.code}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  className={`market-card-btn ${isActive ? 'is-active' : ''}`}
+                  onClick={() => setActiveCode(market.code)}
+                >
+                  <div className="market-card-top">
+                    <span className="market-card-name">{marketLabel}</span>
+                    <s-badge tone={isActive ? 'info' : 'neutral'}>{market.currency}</s-badge>
+                  </div>
+                  <div className="market-card-meta">
+                    {t(lang, 'fx_short')} {fxRate.toFixed(market.decimals === 0 ? 1 : 3)} · VAT{' '}
+                    {market.vatPct}% · +{market.dutySurchargePct}% {t(lang, 'duty_meta')}
+                  </div>
+                  <div className="market-card-foot">
+                    <span className={needReprice > 0 ? 'tone-warning' : 'tone-success'}>
+                      {t(lang, 'market_need_lift', { count: needReprice })}
+                    </span>
+                    {needReprice > 0 && (
+                      <span className="tone-subdued">
+                        {t(lang, 'market_avg_lift', { pct: avgLiftPct.toFixed(1) })}
+                      </span>
+                    )}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="market-params-grid" aria-label={t(lang, 'aria_market_params')}>
+            <PolarisNumberField
+              id="mkt-vat"
+              label={t(lang, 'lbl_vat')}
+              min={0}
+              max={40}
+              step={0.5}
+              value={String(activeMarket.vatPct)}
+              onChange={(v) => updateActiveMarket({ vatPct: Math.max(0, Number(v) || 0) })}
+            />
+            <PolarisNumberField
+              id="mkt-duty"
+              label={t(lang, 'lbl_duty_surcharge')}
+              min={0}
+              max={100}
+              step={0.5}
+              value={String(activeMarket.dutySurchargePct)}
+              onChange={(v) =>
+                updateActiveMarket({ dutySurchargePct: Math.max(0, Number(v) || 0) })
+              }
+            />
+            <PolarisSelect
+              id="mkt-rounding"
+              label={t(lang, 'lbl_local_rounding', { currency: activeMarket.currency })}
+              value={activeMarket.rounding}
+              options={roundingOptions}
+              onChange={(v) => updateActiveMarket({ rounding: v as RoundingMode })}
+            />
+          </div>
+
+          {mathImpossible && (
+            <s-banner tone="critical">{t(lang, 'markets_math_impossible')}</s-banner>
+          )}
+        </div>
+      </s-section>
+
+      <s-section padding="none">
+        <s-table>
+          <div slot="filters" className="table-filters-bar">
+            <PolarisSearchField
+              id="mkt-search"
+              label={t(lang, 'lbl_filter_skus')}
+              placeholder={t(lang, 'ph_filter_skus')}
+              value={search}
+              onChange={setSearch}
+            />
+          </div>
+          <s-table-header-row>
+            <s-table-header listSlot="primary">{t(lang, 'th_sku_product')}</s-table-header>
+            <s-table-header format="currency">{t(lang, 'th_local_landed')}</s-table-header>
+            <s-table-header format="currency">{t(lang, 'th_current_local')}</s-table-header>
+            <s-table-header format="numeric">{t(lang, 'th_market_margin')}</s-table-header>
+            <s-table-header format="numeric">{t(lang, 'th_target_floor')}</s-table-header>
+            <s-table-header format="currency">{t(lang, 'th_market_safe')}</s-table-header>
+            <s-table-header format="numeric">{t(lang, 'th_new_margin')}</s-table-header>
+            <s-table-header>{t(lang, 'th_status')}</s-table-header>
+          </s-table-header-row>
+          <s-table-body>
+            {rows.map((r) => {
+              const marginTone =
+                r.status === 'loss'
+                  ? 'tone-critical'
+                  : r.status === 'below_floor'
+                    ? 'tone-warning'
+                    : 'tone-success';
+              const badgeTone =
+                r.status === 'loss'
+                  ? 'critical'
+                  : r.status === 'below_floor'
+                    ? 'warning'
+                    : 'success';
+              return (
+                <s-table-row key={`${activeMarket.code}-${r.ev.variant.variantId}`}>
+                  <s-table-cell>
+                    <div className="sku-cell">
+                      <ProductThumbnail
+                        src={r.ev.variant.imageUrl}
+                        alt={r.ev.variant.productTitle}
+                      />
+                      <div className="sku-identity">
+                        <span className="sku-primary">
+                          <span className="tabular">{r.ev.variant.sku}</span> ·{' '}
+                          {r.ev.variant.productTitle}
+                        </span>
+                        <span className="sku-secondary">
+                          {r.ev.variant.vendor} · {r.ev.variant.productType} ·{' '}
+                          {t(lang, 'base_store_meta', {
+                            price: formatCurrencyAmount(r.ev.variant.price, storeCurrency),
+                            currency: storeCurrency,
+                          })}
+                        </span>
+                      </div>
                     </div>
-                    <div className="sku-sub">
-                      {r.ev.variant.vendor} · {r.ev.variant.productType} ·{' '}
-                      {t(lang, 'base_store_meta', {
-                        price: formatCurrencyAmount(r.ev.variant.price, storeCurrency),
-                        currency: storeCurrency,
-                      })}
-                    </div>
-                  </td>
-                  <td className="num mono">{formatLocalPrice(r.marketLandedLocal, activeMarket)}</td>
-                  <td className="num mono">{formatLocalPrice(r.currentLocal, activeMarket)}</td>
-                  <td className={`num mono ${marginClass}`}>{formatPct(r.currentMarginPct)}</td>
-                  <td className="num mono">{r.ev.targetFloorPct.toFixed(0)}%</td>
-                  <td className={`num mono ${r.unsolvable ? 'val-loss' : r.needsUpdate ? 'val-good' : ''}`}>
-                    {r.unsolvable
-                      ? t(lang, 'impossible_label')
-                      : r.needsUpdate
-                        ? formatLocalPrice(r.recommendedLocal, activeMarket)
-                        : t(lang, 'keep_label')}
-                  </td>
-                  <td className="num mono">
-                    {r.unsolvable
-                      ? '—'
-                      : r.needsUpdate
-                        ? formatPct(r.projectedMarginPct)
-                        : formatPct(r.currentMarginPct)}
-                  </td>
-                  <td>
-                    <span className={`status-pill status-${r.status}`}>
+                  </s-table-cell>
+                  <s-table-cell>
+                    <span className="tabular">{formatLocalPrice(r.marketLandedLocal, activeMarket)}</span>
+                  </s-table-cell>
+                  <s-table-cell>
+                    <span className="tabular">{formatLocalPrice(r.currentLocal, activeMarket)}</span>
+                  </s-table-cell>
+                  <s-table-cell>
+                    <span className={`tabular ${marginTone}`}>{formatPct(r.currentMarginPct)}</span>
+                  </s-table-cell>
+                  <s-table-cell>
+                    <span className="tabular">{r.ev.targetFloorPct.toFixed(0)}%</span>
+                  </s-table-cell>
+                  <s-table-cell>
+                    <span
+                      className={`tabular ${r.unsolvable ? 'tone-critical' : r.needsUpdate ? 'tone-success' : ''}`}
+                    >
+                      {r.unsolvable
+                        ? t(lang, 'impossible_label')
+                        : r.needsUpdate
+                          ? formatLocalPrice(r.recommendedLocal, activeMarket)
+                          : t(lang, 'keep_label')}
+                    </span>
+                  </s-table-cell>
+                  <s-table-cell>
+                    <span className="tabular">
+                      {r.unsolvable
+                        ? '—'
+                        : r.needsUpdate
+                          ? formatPct(r.projectedMarginPct)
+                          : formatPct(r.currentMarginPct)}
+                    </span>
+                  </s-table-cell>
+                  <s-table-cell>
+                    <s-badge tone={badgeTone}>
                       {r.status === 'loss'
                         ? t(lang, 'status_loss')
                         : r.status === 'below_floor'
                           ? t(lang, 'status_below_floor')
                           : t(lang, 'status_healthy')}
-                    </span>
-                  </td>
-                </tr>
+                    </s-badge>
+                  </s-table-cell>
+                </s-table-row>
               );
             })}
             {rows.length === 0 && (
-              <tr>
-                <td colSpan={8} className="empty-state">
-                  {t(lang, 'markets_empty', { q: search })}
-                </td>
-              </tr>
+              <s-table-row>
+                <s-table-cell>
+                  <div className="empty-cell-msg">{t(lang, 'markets_empty', { q: search })}</div>
+                </s-table-cell>
+              </s-table-row>
             )}
-          </tbody>
-        </table>
-      </div>
-    </section>
+          </s-table-body>
+        </s-table>
+      </s-section>
+    </div>
   );
 }

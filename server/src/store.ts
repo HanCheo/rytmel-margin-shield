@@ -20,6 +20,16 @@ const FIRESTORE_BATCH_LIMIT = 400;
 const SNAPSHOT_INLINE_B64_LIMIT = 650_000;
 const SNAPSHOT_CHUNK_ROWS = 400;
 const ENC_PREFIX = 'enc:v1:';
+const FIRESTORE_COLLECTION_PREFIX_RE = /^[a-z][a-z0-9_]*_$/;
+const FIRESTORE_COLLECTION_PREFIX = (() => {
+  const prefix = process.env.FIRESTORE_COLLECTION_PREFIX?.trim() ?? '';
+  if (prefix && !FIRESTORE_COLLECTION_PREFIX_RE.test(prefix)) {
+    throw new Error(
+      'FIRESTORE_COLLECTION_PREFIX must be empty or match ^[a-z][a-z0-9_]*_$.',
+    );
+  }
+  return prefix;
+})();
 
 function getEncryptionKey(): Buffer | null {
   const secret =
@@ -472,7 +482,7 @@ class FirestoreStore implements Store {
     let snapshots: RepriceSnapshot[] = [];
 
     if (chunkCount > 0) {
-      const chunksSnap = await docRef.collection('chunks').orderBy('index', 'asc').get();
+      const chunksSnap = await docRef.collection(`${FIRESTORE_COLLECTION_PREFIX}chunks`).orderBy('index', 'asc').get();
       for (const c of chunksSnap.docs) {
         const data = c.data() as { snapshotsGzip?: string; snapshots?: RepriceSnapshot[] };
         if (typeof data.snapshotsGzip === 'string') {
@@ -516,7 +526,7 @@ class FirestoreStore implements Store {
   }
 
   async getShop(shop: string): Promise<ShopSession | null> {
-    const snap = await this.db.collection('shops').doc(this.docId(shop)).get();
+    const snap = await this.db.collection(`${FIRESTORE_COLLECTION_PREFIX}shops`).doc(this.docId(shop)).get();
     return snap.exists ? this.decryptShop(snap.data() as ShopSession) : null;
   }
 
@@ -527,12 +537,12 @@ class FirestoreStore implements Store {
       accessToken: encryptSecret(session.accessToken),
       refreshToken: session.refreshToken ? encryptSecret(session.refreshToken) : null,
     };
-    await this.db.collection('shops').doc(docId).set(encrypted);
-    await this.db.collection('pending_deletions').doc(docId).delete().catch(() => {});
+    await this.db.collection(`${FIRESTORE_COLLECTION_PREFIX}shops`).doc(docId).set(encrypted);
+    await this.db.collection(`${FIRESTORE_COLLECTION_PREFIX}pending_deletions`).doc(docId).delete().catch(() => {});
   }
 
   async listShops(): Promise<ShopSession[]> {
-    const snap = await this.db.collection('shops').get();
+    const snap = await this.db.collection(`${FIRESTORE_COLLECTION_PREFIX}shops`).get();
     const sessions: ShopSession[] = [];
     for (const doc of snap.docs) {
       try {
@@ -545,7 +555,7 @@ class FirestoreStore implements Store {
   }
 
   async listPendingDeletions(): Promise<string[]> {
-    const snap = await this.db.collection('pending_deletions').get();
+    const snap = await this.db.collection(`${FIRESTORE_COLLECTION_PREFIX}pending_deletions`).get();
     return snap.docs
       .map((d) => {
         const data: unknown = d.data();
@@ -558,29 +568,29 @@ class FirestoreStore implements Store {
 
   async deleteShopData(shop: string): Promise<void> {
     const docId = this.docId(shop);
-    const pendingRef = this.db.collection('pending_deletions').doc(docId);
+    const pendingRef = this.db.collection(`${FIRESTORE_COLLECTION_PREFIX}pending_deletions`).doc(docId);
 
     // Phase 1: atomically revoke credentials/lock and record retry marker in case Cloud Run throttles after webhook ACK
     const phase1Batch = this.db.batch();
     phase1Batch.set(pendingRef, { shop, requestedAt: new Date().toISOString() });
-    phase1Batch.delete(this.db.collection('shops').doc(docId));
-    phase1Batch.delete(this.db.collection('scheduler_locks').doc(docId));
+    phase1Batch.delete(this.db.collection(`${FIRESTORE_COLLECTION_PREFIX}shops`).doc(docId));
+    phase1Batch.delete(this.db.collection(`${FIRESTORE_COLLECTION_PREFIX}scheduler_locks`).doc(docId));
     await phase1Batch.commit();
 
-    const rulesSnap = await this.db.collection('cost_rules').where('shop', '==', shop).get();
+    const rulesSnap = await this.db.collection(`${FIRESTORE_COLLECTION_PREFIX}cost_rules`).where('shop', '==', shop).get();
     if (!rulesSnap.empty) {
       await this.commitDeleteRefs(rulesSnap.docs.map((d) => d.ref));
     }
 
     // Phase 2: delete remaining snapshots, chunks, and rolling price history, then clear marker
     const [jobsSnap, historySnap] = await Promise.all([
-      this.db.collection('job_snapshots').where('shop', '==', shop).get(),
-      this.db.collection('price_history').where('shop', '==', shop).get(),
+      this.db.collection(`${FIRESTORE_COLLECTION_PREFIX}job_snapshots`).where('shop', '==', shop).get(),
+      this.db.collection(`${FIRESTORE_COLLECTION_PREFIX}price_history`).where('shop', '==', shop).get(),
     ]);
     const phase2Refs: DocumentReference[] = [];
     for (const d of historySnap.docs) phase2Refs.push(d.ref);
     const chunkSnaps = await Promise.all(
-      jobsSnap.docs.map((d) => d.ref.collection('chunks').get()),
+      jobsSnap.docs.map((d) => d.ref.collection(`${FIRESTORE_COLLECTION_PREFIX}chunks`).get()),
     );
     for (let i = 0; i < jobsSnap.docs.length; i++) {
       for (const c of chunkSnaps[i].docs) phase2Refs.push(c.ref);
@@ -593,15 +603,15 @@ class FirestoreStore implements Store {
   }
 
   async listRules(shop: string): Promise<CostRule[]> {
-    const snap = await this.db.collection('cost_rules').where('shop', '==', shop).get();
+    const snap = await this.db.collection(`${FIRESTORE_COLLECTION_PREFIX}cost_rules`).where('shop', '==', shop).get();
     return snap.docs
       .map((d) => d.data() as CostRule)
       .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
   }
 
   async upsertRule(rule: CostRule): Promise<void> {
-    const scopedRef = this.db.collection('cost_rules').doc(this.ruleDocId(rule.shop, rule.id));
-    const legacyRef = this.db.collection('cost_rules').doc(rule.id);
+    const scopedRef = this.db.collection(`${FIRESTORE_COLLECTION_PREFIX}cost_rules`).doc(this.ruleDocId(rule.shop, rule.id));
+    const legacyRef = this.db.collection(`${FIRESTORE_COLLECTION_PREFIX}cost_rules`).doc(rule.id);
 
     await this.db.runTransaction(async (tx) => {
       const [scopedSnap, legacySnap] = await Promise.all([tx.get(scopedRef), tx.get(legacyRef)]);
@@ -622,8 +632,8 @@ class FirestoreStore implements Store {
   }
 
   async deleteRule(shop: string, ruleId: string): Promise<void> {
-    const scopedRef = this.db.collection('cost_rules').doc(this.ruleDocId(shop, ruleId));
-    const legacyRef = this.db.collection('cost_rules').doc(ruleId);
+    const scopedRef = this.db.collection(`${FIRESTORE_COLLECTION_PREFIX}cost_rules`).doc(this.ruleDocId(shop, ruleId));
+    const legacyRef = this.db.collection(`${FIRESTORE_COLLECTION_PREFIX}cost_rules`).doc(ruleId);
     const [scopedSnap, legacySnap] = await Promise.all([scopedRef.get(), legacyRef.get()]);
     const toDelete: DocumentReference[] = [];
     if (scopedSnap.exists && (scopedSnap.data() as CostRule).shop === shop) {
@@ -640,7 +650,7 @@ class FirestoreStore implements Store {
   }
 
   async listJobs(shop: string): Promise<RepriceJob[]> {
-    const snap = await this.db.collection('job_snapshots').where('shop', '==', shop).get();
+    const snap = await this.db.collection(`${FIRESTORE_COLLECTION_PREFIX}job_snapshots`).where('shop', '==', shop).get();
     const hydrated = await Promise.all(
       snap.docs.map((d) => this.hydrateJobDoc(d.ref, d.data() as Record<string, unknown>)),
     );
@@ -650,7 +660,7 @@ class FirestoreStore implements Store {
   }
 
   async getJob(shop: string, jobId: string): Promise<RepriceJob | null> {
-    const ref = this.db.collection('job_snapshots').doc(jobId);
+    const ref = this.db.collection(`${FIRESTORE_COLLECTION_PREFIX}job_snapshots`).doc(jobId);
     const snap = await ref.get();
     if (!snap.exists) return null;
     const raw = snap.data() as Record<string, unknown>;
@@ -659,10 +669,10 @@ class FirestoreStore implements Store {
   }
 
   async deleteJob(shop: string, jobId: string): Promise<void> {
-    const ref = this.db.collection('job_snapshots').doc(jobId);
+    const ref = this.db.collection(`${FIRESTORE_COLLECTION_PREFIX}job_snapshots`).doc(jobId);
     const snap = await ref.get();
     if (!snap.exists || (snap.data() as { shop?: string }).shop !== shop) return;
-    const chunksSnap = await ref.collection('chunks').get();
+    const chunksSnap = await ref.collection(`${FIRESTORE_COLLECTION_PREFIX}chunks`).get();
     const refs: DocumentReference[] = chunksSnap.docs.map((d) => d.ref);
     refs.push(ref);
     await this.commitDeleteRefs(refs);
@@ -672,14 +682,14 @@ class FirestoreStore implements Store {
     const limits = PLAN_LIMITS[normalizePlan(plan)];
     if (limits.maxSnapshotJobs <= 0 || limits.snapshotRetentionDays <= 0) return;
 
-    const jobRef = this.db.collection('job_snapshots').doc(job.id);
+    const jobRef = this.db.collection(`${FIRESTORE_COLLECTION_PREFIX}job_snapshots`).doc(job.id);
     const expiresAtDate = new Date(job.expiresAt);
     const { snapshots, ...meta } = job;
     const compressedAll = zlib
       .gzipSync(Buffer.from(JSON.stringify(snapshots), 'utf8'), { level: 6 })
       .toString('base64');
 
-    const existingChunks = await jobRef.collection('chunks').get();
+    const existingChunks = await jobRef.collection(`${FIRESTORE_COLLECTION_PREFIX}chunks`).get();
     let newChunkCount = 0;
 
     if (compressedAll.length <= SNAPSHOT_INLINE_B64_LIMIT) {
@@ -705,7 +715,7 @@ class FirestoreStore implements Store {
       for (let i = 0; i < chunkPayloads.length; i += FIRESTORE_BATCH_LIMIT) {
         const batch = this.db.batch();
         for (const chunk of chunkPayloads.slice(i, i + FIRESTORE_BATCH_LIMIT)) {
-          batch.set(jobRef.collection('chunks').doc(String(chunk.index).padStart(4, '0')), {
+          batch.set(jobRef.collection(`${FIRESTORE_COLLECTION_PREFIX}chunks`).doc(String(chunk.index).padStart(4, '0')), {
             index: chunk.index,
             snapshotsGzip: chunk.snapshotsGzip,
             expiresAtDate,
@@ -738,7 +748,7 @@ class FirestoreStore implements Store {
     }
 
     const metaSnap = await this.db
-      .collection('job_snapshots')
+      .collection(`${FIRESTORE_COLLECTION_PREFIX}job_snapshots`)
       .where('shop', '==', job.shop)
       .select('id', 'createdAt', 'expiresAt', 'snapshotsCount', 'chunkCount')
       .get();
@@ -767,8 +777,8 @@ class FirestoreStore implements Store {
     if (removeIds.length > 0) {
       const refs: DocumentReference[] = [];
       for (const id of removeIds) {
-        const ref = this.db.collection('job_snapshots').doc(id);
-        const chunks = await ref.collection('chunks').get();
+        const ref = this.db.collection(`${FIRESTORE_COLLECTION_PREFIX}job_snapshots`).doc(id);
+        const chunks = await ref.collection(`${FIRESTORE_COLLECTION_PREFIX}chunks`).get();
         for (const c of chunks.docs) refs.push(c.ref);
         refs.push(ref);
       }
@@ -807,7 +817,7 @@ class FirestoreStore implements Store {
       string,
       { entries: PriceHistoryEntry[]; expiresAtMs: number | null }
     >();
-    const col = this.db.collection('price_history');
+    const col = this.db.collection(`${FIRESTORE_COLLECTION_PREFIX}price_history`);
     for (let i = 0; i < targets.length; i += FIRESTORE_BATCH_LIMIT) {
       const slice = targets.slice(i, i + FIRESTORE_BATCH_LIMIT);
       const docs = await this.db.getAll(...slice.map((t) => col.doc(t.docKey)));
@@ -888,7 +898,7 @@ class FirestoreStore implements Store {
   }
 
   async acquireSchedulerLock(shop: string, ttlMs = 300_000): Promise<boolean> {
-    const ref = this.db.collection('scheduler_locks').doc(this.docId(shop));
+    const ref = this.db.collection(`${FIRESTORE_COLLECTION_PREFIX}scheduler_locks`).doc(this.docId(shop));
     const nowMs = Date.now();
     return this.db.runTransaction(async (tx) => {
       const snap = await tx.get(ref);
@@ -904,14 +914,14 @@ class FirestoreStore implements Store {
   }
 
   async releaseSchedulerLock(shop: string): Promise<void> {
-    await this.db.collection('scheduler_locks').doc(this.docId(shop)).delete().catch(() => {});
+    await this.db.collection(`${FIRESTORE_COLLECTION_PREFIX}scheduler_locks`).doc(this.docId(shop)).delete().catch(() => {});
   }
 
   async getLowestPrices30d(
     shop: string,
   ): Promise<Map<string, { price: number; observedAt: string }>> {
     const result = new Map<string, { price: number; observedAt: string }>();
-    const snap = await this.db.collection('price_history').where('shop', '==', shop).get();
+    const snap = await this.db.collection(`${FIRESTORE_COLLECTION_PREFIX}price_history`).where('shop', '==', shop).get();
     const cutoffMs = Date.now() - THIRTY_DAYS_MS;
     for (const doc of snap.docs) {
       const data = doc.data() as { variantId?: string; entries?: PriceHistoryEntry[] };

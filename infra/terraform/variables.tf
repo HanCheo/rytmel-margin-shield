@@ -65,6 +65,22 @@ variable "firestore_delete_protection" {
   default     = true
   description = "Protect Firestore default database from accidental deletion"
 }
+variable "manage_firestore_database" {
+  type        = bool
+  default     = true
+  description = "Create and manage the default Firestore Native database"
+}
+
+variable "firestore_collection_prefix" {
+  type        = string
+  default     = ""
+  description = "Optional prefix for all Firestore collections, ending with an underscore"
+
+  validation {
+    condition     = var.firestore_collection_prefix == "" || can(regex("^[a-z][a-z0-9_]*_$", var.firestore_collection_prefix))
+    error_message = "firestore_collection_prefix must be empty or match ^[a-z][a-z0-9_]*_$."
+  }
+}
 
 variable "max_instances" {
   type        = number

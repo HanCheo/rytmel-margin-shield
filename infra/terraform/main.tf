@@ -19,6 +19,10 @@ locals {
     "shopify-api-secret"   = var.shopify_api_secret
     "token-encryption-key" = var.token_encryption_key
   }
+
+  firestore_database_name = (
+    var.manage_firestore_database ? google_firestore_database.default[0].name : "(default)"
+  )
 }
 
 data "google_client_openid_userinfo" "me" {
@@ -96,6 +100,7 @@ resource "google_service_account" "scheduler" {
 }
 
 resource "google_firestore_database" "default" {
+  count                   = var.manage_firestore_database ? 1 : 0
   project                 = var.project_id
   name                    = "(default)"
   location_id             = var.region
@@ -111,29 +116,35 @@ resource "google_firestore_database" "default" {
 
 resource "google_firestore_field" "snapshot_ttl" {
   project    = var.project_id
-  database   = google_firestore_database.default.name
-  collection = "job_snapshots"
+  database   = local.firestore_database_name
+  collection = "${var.firestore_collection_prefix}job_snapshots"
   field      = "expiresAtDate"
 
   ttl_config {}
+
+  depends_on = [google_project_service.apis["firestore.googleapis.com"]]
 }
 
 resource "google_firestore_field" "snapshot_chunks_ttl" {
   project    = var.project_id
-  database   = google_firestore_database.default.name
-  collection = "chunks"
+  database   = local.firestore_database_name
+  collection = "${var.firestore_collection_prefix}chunks"
   field      = "expiresAtDate"
 
   ttl_config {}
+
+  depends_on = [google_project_service.apis["firestore.googleapis.com"]]
 }
 
 resource "google_firestore_field" "price_history_ttl" {
   project    = var.project_id
-  database   = google_firestore_database.default.name
-  collection = "price_history"
+  database   = local.firestore_database_name
+  collection = "${var.firestore_collection_prefix}price_history"
   field      = "expiresAtDate"
 
   ttl_config {}
+
+  depends_on = [google_project_service.apis["firestore.googleapis.com"]]
 }
 
 resource "google_project_iam_member" "runtime_firestore" {
@@ -215,6 +226,10 @@ resource "google_cloud_run_v2_service" "app" {
       env {
         name  = "STORAGE_BACKEND"
         value = "firestore"
+      }
+      env {
+        name  = "FIRESTORE_COLLECTION_PREFIX"
+        value = var.firestore_collection_prefix
       }
 
       env {

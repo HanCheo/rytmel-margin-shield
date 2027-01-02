@@ -5,7 +5,7 @@ import {
   computeLandedCost,
   computeNetMarginPct,
   currencyDecimals,
-  DEFAULT_PAYMENT_FEE_FIXED,
+  defaultPaymentFeeFixed,
   DEFAULT_PAYMENT_FEE_PCT,
   DEFAULT_TARGET_FLOOR_PCT,
   evaluateVariantMargin,
@@ -214,7 +214,7 @@ export async function previewSupplierCsvDiff(
     const freightFixed = row.freightFixed ?? rule?.freightFixed ?? 0;
     const freightPct = row.freightPct ?? rule?.freightPct ?? 0;
     const paymentFeePct = rule?.paymentFeePct ?? DEFAULT_PAYMENT_FEE_PCT;
-    const paymentFeeFixed = rule?.paymentFeeFixed ?? DEFAULT_PAYMENT_FEE_FIXED;
+    const paymentFeeFixed = rule?.paymentFeeFixed ?? defaultPaymentFeeFixed(shopCurrency);
     const floorPct = rule?.targetMarginFloorPct ?? DEFAULT_TARGET_FLOOR_PCT;
     const rounding = rule?.rounding ?? '.99';
 
@@ -223,10 +223,22 @@ export async function previewSupplierCsvDiff(
     const rowCurrency = row.currency ? row.currency.toUpperCase() : '';
     const effectiveCurrency = rowCurrency || baselineCurrency;
     const currencyMismatch = Boolean(rowCurrency && ruleCurrency && rowCurrency !== ruleCurrency);
-    const priorFx = resolveFxMultiplier(baselineCurrency, fx, rule?.fxRateOverride ?? null);
+    const storedCostCurrency = match.unitCostCurrency ? match.unitCostCurrency.toUpperCase() : null;
+    const priorCurrency = storedCostCurrency || baselineCurrency;
+    const priorFx =
+      priorCurrency === shopCurrency
+        ? 1
+        : resolveFxMultiplier(
+            priorCurrency,
+            fx,
+            storedCostCurrency && storedCostCurrency !== baselineCurrency
+              ? null
+              : (rule?.fxRateOverride ?? null),
+          );
     const nextFxOverride =
       rowCurrency && rowCurrency !== baselineCurrency ? null : (rule?.fxRateOverride ?? null);
     const nextFx = resolveFxMultiplier(effectiveCurrency, fx, nextFxOverride);
+    const normalizedRowCost = roundCurrency(row.cost, currencyDecimals(effectiveCurrency));
 
     const fxBufferPct = rule?.fxBufferPct ?? 0;
     const priorLandedCost = computeLandedCost(
@@ -239,7 +251,7 @@ export async function previewSupplierCsvDiff(
       decimals,
     );
     const nextLandedCost = computeLandedCost(
-      row.cost,
+      normalizedRowCost,
       nextFx,
       dutyPct,
       freightFixed,
@@ -259,8 +271,13 @@ export async function previewSupplierCsvDiff(
       paymentFeePct,
       paymentFeeFixed,
     );
+    const displayNextMarginPct = Math.abs(nextMarginPct) < 0.05 ? 0 : nextMarginPct;
     const status =
-      nextMarginPct < 0 ? 'loss' : nextMarginPct < floorPct ? 'below_floor' : 'healthy';
+      displayNextMarginPct < 0
+        ? 'loss'
+        : displayNextMarginPct < floorPct
+          ? 'below_floor'
+          : 'healthy';
     const safePrice = solveSafePrice(
       nextLandedCost,
       floorPct,
@@ -290,7 +307,8 @@ export async function previewSupplierCsvDiff(
       currentPrice: match.price,
       compareAtPrice: match.compareAtPrice,
       priorUnitCost: match.unitCost,
-      nextUnitCost: row.cost,
+      priorUnitCostCurrency: priorCurrency,
+      nextUnitCost: normalizedRowCost,
       priorLandedCost,
       nextLandedCost,
       priorMarginPct,
@@ -355,8 +373,24 @@ export async function applyRepriceJob(params: {
   }
 
   const session = shop === DEMO_SHOP ? null : await store.getShop(shop);
-  const shopCurrency = session?.currencyCode || 'USD';
+  const shopCurrency = (session?.currencyCode || 'USD').toUpperCase();
   const decimals = currencyDecimals(shopCurrency);
+  const tol = decimals === 0 ? 0.5 : 0.005;
+
+  const needsForeignCostConversion =
+    Boolean(session) &&
+    updateUnitCost &&
+    uniqueProposals.some(
+      (p) => p.unitCostCurrency && p.unitCostCurrency.trim().toUpperCase() !== shopCurrency,
+    );
+  const conversionFx = needsForeignCostConversion ? await getFxRates(shopCurrency) : null;
+  if (conversionFx?.unreliable) {
+    throw new PlanLimitError(
+      `Live FX rates for ${shopCurrency} are currently unavailable; refusing to convert foreign supplier unit costs.`,
+      'FX_UNAVAILABLE',
+      503,
+    );
+  }
 
   // Server-side numeric validation & compare-at normalization
   const validatedProposals: RepriceProposalItem[] = uniqueProposals.map((p) => {
@@ -368,13 +402,26 @@ export async function applyRepriceJob(params: {
         400,
       );
     }
-    const nextUnitCost = Number(p.nextUnitCost);
-    if (!Number.isFinite(nextUnitCost) || nextUnitCost < 0) {
+    const rawUnitCost = Number(p.nextUnitCost);
+    if (!Number.isFinite(rawUnitCost) || rawUnitCost < 0) {
       throw new PlanLimitError(
         `Invalid nextUnitCost for ${p.sku || p.variantId}: must be a finite number >= 0.`,
         'INVALID_PROPOSAL',
         400,
       );
+    }
+    const costCurrency = p.unitCostCurrency ? p.unitCostCurrency.trim().toUpperCase() : shopCurrency;
+    let convertedUnitCost = rawUnitCost;
+    if (conversionFx && costCurrency !== shopCurrency) {
+      const ratePerBase = conversionFx.rates[costCurrency];
+      if (typeof ratePerBase !== 'number' || !Number.isFinite(ratePerBase) || ratePerBase <= 0) {
+        throw new PlanLimitError(
+          `Unsupported FX conversion from ${costCurrency} to ${shopCurrency} for ${p.sku || p.variantId}.`,
+          'FX_UNAVAILABLE',
+          400,
+        );
+      }
+      convertedUnitCost = rawUnitCost * resolveFxMultiplier(costCurrency, conversionFx, null);
     }
     const roundedNextPrice = roundCurrency(nextPrice, decimals);
     let nextCompareAtPrice: number | null = null;
@@ -388,12 +435,15 @@ export async function applyRepriceJob(params: {
         );
       }
       const roundedCap = roundCurrency(cap, decimals);
-      nextCompareAtPrice = roundedCap > roundedNextPrice + 0.005 ? roundedCap : null;
+      nextCompareAtPrice = roundedCap > roundedNextPrice + tol ? roundedCap : null;
     }
     return {
       ...p,
       nextPrice: roundedNextPrice,
-      nextUnitCost: roundCurrency(nextUnitCost, decimals),
+      nextUnitCost: roundCurrency(
+        convertedUnitCost,
+        session ? decimals : currencyDecimals(costCurrency),
+      ),
       nextCompareAtPrice,
     };
   });
@@ -785,12 +835,12 @@ export async function runSchedulerTick(store: Store): Promise<{
     const limits = PLAN_LIMITS[normalized];
     if (normalized === 'free' || !limits.allowAutoReprice) return;
 
-    const locked = await store.acquireSchedulerLock(session.shop, 300_000);
+    const locked = await store.acquireSchedulerLock(session.shop, 360_000);
     if (!locked) return;
 
     try {
-      const rules = (await store.listRules(session.shop)).filter((r) => r.enabled && r.autoApply);
-      if (rules.length === 0) return;
+      const allEnabledRules = (await store.listRules(session.shop)).filter((r) => r.enabled);
+      if (!allEnabledRules.some((r) => r.autoApply)) return;
 
       const accessToken = await getValidAccessToken(store, session.shop);
       const { variants, shopCurrency } = await fetchShopifyCatalog(session.shop, accessToken);
@@ -807,6 +857,7 @@ export async function runSchedulerTick(store: Store): Promise<{
           session.plan,
         ),
       ]);
+      const tol = currencyDecimals(shopCurrency) === 0 ? 0.5 : 0.005;
 
       const proposals: RepriceProposalItem[] = [];
       for (const rawVariant of variants) {
@@ -817,16 +868,27 @@ export async function runSchedulerTick(store: Store): Promise<{
             lowestPrice30d: tracked ? Math.min(tracked.price, rawVariant.price) : rawVariant.price,
             lowestPrice30dObservedAt: tracked?.observedAt ?? new Date().toISOString(),
           };
-          const ev = evaluateVariantMargin(variant, rules, fx);
+          const ev = evaluateVariantMargin(variant, allEnabledRules, fx);
           if (!ev.appliedRuleId) continue;
-          const matchedRule = rules.find((r) => r.id === ev.appliedRuleId);
+          const matchedRule = allEnabledRules.find((r) => r.id === ev.appliedRuleId);
           if (!matchedRule?.autoApply) continue;
+          if (
+            fx.unreliable &&
+            !matchedRule.fxRateOverride &&
+            matchedRule.supplierCurrency.toUpperCase() !== shopCurrency.toUpperCase()
+          ) {
+            errors.push({
+              shop: session.shop,
+              message: `Skipped ${variant.sku || variant.variantId}: live FX unavailable for base ${shopCurrency}.`,
+            });
+            continue;
+          }
 
           const nextPrice = ev.recommendedPrice ?? variant.price;
           let nextCompareAtPrice: number | null = ev.omnibusViolation
             ? ev.omnibusSafeCompareAt
             : variant.compareAtPrice;
-          if (nextCompareAtPrice !== null && nextCompareAtPrice <= nextPrice + 0.005) {
+          if (nextCompareAtPrice !== null && nextCompareAtPrice <= nextPrice + tol) {
             nextCompareAtPrice = null;
           }
 

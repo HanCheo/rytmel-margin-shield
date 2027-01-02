@@ -47,6 +47,11 @@ variable "app_host" {
   type        = string
   default     = ""
   description = "Public HTTPS base URL of the Cloud Run service or custom domain (used for HOST and OIDC audience verification)"
+
+  validation {
+    condition     = var.app_host == "" || can(regex("^https://[^\\s/]+(/.*)?$", var.app_host))
+    error_message = "app_host must be empty (bootstrap before Cloud Scheduler) or a valid https:// URL."
+  }
 }
 
 variable "cloud_run_deletion_protection" {

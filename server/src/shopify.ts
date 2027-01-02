@@ -234,10 +234,13 @@ export async function ensureShopSessionViaTokenExchange(
     const doubleCheck = await store.getShop(shop);
     if (doubleCheck) return;
     const token = await exchangeSessionTokenForOfflineAccessToken(shop, sessionToken);
-    const activeSub = await fetchActiveSubscription(shop, token.accessToken).catch(() => ({
-      plan: 'free' as PlanKey,
-      subscriptionId: null,
-    }));
+    const [activeSub, shopMeta] = await Promise.all([
+      fetchActiveSubscription(shop, token.accessToken).catch(() => ({
+        plan: 'free' as PlanKey,
+        subscriptionId: null,
+      })),
+      fetchShopMeta(shop, token.accessToken).catch(() => null),
+    ]);
     await store.upsertShop({
       shop,
       accessToken: token.accessToken,
@@ -247,6 +250,7 @@ export async function ensureShopSessionViaTokenExchange(
       refreshTokenExpiresAt: token.refreshTokenExpiresAt,
       plan: activeSub.plan,
       subscriptionId: activeSub.subscriptionId,
+      ...(shopMeta?.currencyCode ? { currencyCode: shopMeta.currencyCode } : {}),
       updatedAt: new Date().toISOString(),
     });
   })().finally(() => {
@@ -397,7 +401,7 @@ interface RawVariantNode {
   compareAtPrice: string | null;
   inventoryItem: {
     id: string;
-    unitCost: { amount: string } | null;
+    unitCost: { amount: string; currencyCode?: string | null } | null;
   } | null;
 }
 
@@ -429,6 +433,9 @@ function mapVariantNode(product: RawProductNode, v: RawVariantNode): CatalogVari
     price: Number(v.price) || 0,
     compareAtPrice: v.compareAtPrice ? Number(v.compareAtPrice) : null,
     unitCost: Number(v.inventoryItem?.unitCost?.amount ?? 0) || 0,
+    unitCostCurrency: v.inventoryItem?.unitCost?.currencyCode
+      ? v.inventoryItem.unitCost.currencyCode.toUpperCase()
+      : null,
   };
 }
 
@@ -473,7 +480,7 @@ export async function fetchShopifyCatalog(
             pageInfo { hasNextPage endCursor }
             nodes {
               id title sku price compareAtPrice
-              inventoryItem { id unitCost { amount } }
+              inventoryItem { id unitCost { amount currencyCode } }
             }
           }
         }
@@ -488,7 +495,7 @@ export async function fetchShopifyCatalog(
           pageInfo { hasNextPage endCursor }
           nodes {
             id title sku price compareAtPrice
-            inventoryItem { id unitCost { amount } }
+            inventoryItem { id unitCost { amount currencyCode } }
           }
         }
       }
@@ -569,7 +576,7 @@ export async function fetchShopifyVariantsByIds(
           compareAtPrice
           inventoryItem {
             id
-            unitCost { amount }
+            unitCost { amount currencyCode }
           }
           product {
             id
@@ -616,6 +623,9 @@ export async function fetchShopifyVariantsByIds(
         price: Number(node.price) || 0,
         compareAtPrice: node.compareAtPrice ? Number(node.compareAtPrice) : null,
         unitCost: Number(node.inventoryItem?.unitCost?.amount ?? 0) || 0,
+        unitCostCurrency: node.inventoryItem?.unitCost?.currencyCode
+          ? node.inventoryItem.unitCost.currencyCode.toUpperCase()
+          : null,
       });
     }
   }

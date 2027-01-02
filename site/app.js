@@ -105,7 +105,7 @@
       sort_margin: 'Lowest Margin %',
       sort_delta: 'Largest Price Delta',
       sort_sku: 'SKU (A–Z)',
-      export_cost_toggle: 'Update Cost per item column',
+      export_cost_toggle: 'Update Cost per item (shifted unit cost)',
       btn_clamp_omnibus: 'Clamp Compare-at to 30-day lowest',
       btn_clamp_omnibus_on: 'Omnibus Clamped ({count} SKUs)',
       btn_export_shopify: 'Download Shopify Price Update CSV',
@@ -180,13 +180,28 @@
       csv_err_cols: 'Could not detect required columns. Include Shopify columns ("Variant Price" and "Cost per item") or generic "price" and "cost" headers.',
       csv_err_rows: 'No rows with valid numeric Price and Cost values were found in "{file}".',
       csv_loaded: 'Loaded "{file}": {count} SKUs parsed locally (0 bytes uploaded)',
+      csv_loaded_aux: 'Loaded "{file}": {count} SKUs parsed locally ({aux} auxiliary image rows preserved · 0 bytes uploaded)',
       csv_loaded_skipped: 'Loaded "{file}": {count} SKUs parsed locally ({skipped} invalid rows skipped · 0 bytes uploaded)',
+      csv_loaded_aux_skipped: 'Loaded "{file}": {count} SKUs parsed locally ({aux} image rows preserved · {skipped} invalid rows skipped · 0 bytes uploaded)',
       badge_sample: 'Shopify multi-variant format (8 columns)',
       badge_preserved: 'Preserves all {count} uploaded columns',
       per_month_suffix: '/mo',
       adv_freight: 'Freight',
       adv_fee: 'Fee',
-      adv_units: '{n} u/mo'
+      adv_units: '{n} u/mo',
+      aria_home: 'Inkbevel Margin home',
+      aria_primary_nav: 'Primary navigation',
+      aria_language: 'Language',
+      aria_formula: 'Landed cost and EU Omnibus calculation model',
+      aria_dropzone: 'Drop Shopify Product Export or supplier cost CSV here',
+      aria_presets: 'Scenario presets',
+      aria_shock_form: 'Landed cost and margin shock controls',
+      aria_freight_mode: 'Inbound freight unit',
+      aria_summary: 'Financial impact summary',
+      aria_filter_pills: 'Filter SKUs by margin health',
+      aria_search: 'Search SKUs by SKU, product, vendor, or type',
+      aria_vendor: 'Filter by vendor',
+      aria_billing: 'Billing interval'
     },
     ko: {
       nav_audit: 'CSV 마진 진단',
@@ -248,7 +263,7 @@
       sort_margin: '마진 낮은 순',
       sort_delta: '가격 조정폭 큰 순',
       sort_sku: 'SKU (가나다/A–Z)',
-      export_cost_toggle: 'Cost per item 컬럼 함께 업데이트',
+      export_cost_toggle: 'Cost per item 컬럼에 조정 단가 반영',
       btn_clamp_omnibus: '정가를 30일 최저가로 일괄 제한',
       btn_clamp_omnibus_on: 'Omnibus 제한 적용됨 ({count}개 SKU)',
       btn_export_shopify: 'Shopify 가격 업데이트 CSV 다운로드',
@@ -286,7 +301,7 @@
       plan_popular: '추천 플랜',
       plan_s_1: '일괄 가격 조정당 최대 1,000개 옵션',
       plan_s_2: '랜디드 원가 & 환율 버퍼 규칙 15개',
-      plan_s_3: '공급사 CSV Diff, 수동 가격 조정 & 30일 Omnibus 감시',
+      plan_s_3: '공급사 CSV 비교, 수동 가격 조정 & 30일 Omnibus 감시',
       plan_s_4: '30일 검증된 원클릭 롤백 스냅샷',
       plan_s_cta: '인터랙티브 데모 체험',
       plan_a_1: '일괄 가격 조정당 최대 2,500개 옵션',
@@ -323,13 +338,28 @@
       csv_err_cols: '필수 컬럼을 찾을 수 없습니다. Shopify 컬럼("Variant Price", "Cost per item") 또는 "price", "cost" 헤더를 포함해 주세요.',
       csv_err_rows: '"{file}"에서 유효한 숫자 Price/Cost 행을 찾지 못했습니다.',
       csv_loaded: '"{file}" 로드 완료: {count}개 SKU 로컬 파싱 (서버 업로드 0바이트)',
+      csv_loaded_aux: '"{file}" 로드 완료: {count}개 SKU 로컬 파싱 (보조 이미지 {aux}행 보존 · 서버 업로드 0바이트)',
       csv_loaded_skipped: '"{file}" 로드 완료: {count}개 SKU 로컬 파싱 (유효하지 않은 {skipped}행 제외 · 서버 업로드 0바이트)',
+      csv_loaded_aux_skipped: '"{file}" 로드 완료: {count}개 SKU 로컬 파싱 (보조 이미지 {aux}행 보존 · 유효하지 않은 {skipped}행 제외 · 서버 업로드 0바이트)',
       badge_sample: 'Shopify 다중 옵션 표준 형식 (8개 컬럼)',
       badge_preserved: '업로드된 원본 {count}개 컬럼 전체 보존',
       per_month_suffix: '/월',
       adv_freight: '운임',
       adv_fee: '수수료',
-      adv_units: '월 {n}개'
+      adv_units: '월 {n}개',
+      aria_home: 'Inkbevel Margin 홈',
+      aria_primary_nav: '주요 탐색',
+      aria_language: '언어 선택',
+      aria_formula: '랜디드 원가 및 EU Omnibus 계산 모델',
+      aria_dropzone: 'Shopify 상품 내보내기 CSV 또는 공급사 원가 CSV를 여기에 놓으세요',
+      aria_presets: '시나리오 프리셋',
+      aria_shock_form: '랜디드 원가 및 마진 충격 시뮬레이션 설정',
+      aria_freight_mode: '입고 운임 단위',
+      aria_summary: '재무 영향 요약',
+      aria_filter_pills: '마진 상태별 SKU 필터',
+      aria_search: 'SKU, 상품명, 공급사, 분류 검색',
+      aria_vendor: '공급사 필터',
+      aria_billing: '결제 주기 선택'
     }
   };
 
@@ -369,6 +399,10 @@
     USD: '$', EUR: '€', GBP: '£', KRW: '₩', JPY: '¥', CAD: 'CA$', AUD: 'A$'
   };
 
+  const CURRENCY_SCALE = {
+    USD: 1, EUR: 0.92, GBP: 0.79, KRW: 1395, JPY: 155.2, CAD: 1.38, AUD: 1.54
+  };
+
   let activeLang = detectInitialLang();
   let activeCurrency = 'USD';
 
@@ -392,6 +426,24 @@
   function currencySymbol(code) {
     const key = String(code || activeCurrency || 'USD').trim().toUpperCase();
     return CURRENCY_SYMBOLS[key] || (key + ' ');
+  }
+
+  function defaultFixedFee(code) {
+    return currencyDecimals(code) === 0 ? 0 : 0.3;
+  }
+
+  function buildScaledSample(code) {
+    const target = String(code || 'USD').trim().toUpperCase();
+    const scale = CURRENCY_SCALE[target] || 1;
+    const dec = currencyDecimals(target);
+    return SAMPLE_SKUS.map((item) => ({
+      ...item,
+      price: roundCurrency(item.price * scale, dec),
+      compareAt: item.compareAt !== null ? roundCurrency(item.compareAt * scale, dec) : null,
+      lowest30d: item.lowest30d !== null ? roundCurrency(item.lowest30d * scale, dec) : null,
+      cost: roundCurrency(item.cost * scale, dec),
+      currency: target
+    }));
   }
 
   function t(key, vars) {
@@ -419,8 +471,10 @@
   function formatMoney(v) {
     if (v === null || v === undefined || !Number.isFinite(v)) return '—';
     const dec = currencyDecimals(activeCurrency);
-    const sign = v < 0 ? '-' : '';
-    const absStr = Math.abs(v).toLocaleString('en-US', {
+    const rounded = roundCurrency(v, dec);
+    const clean = Object.is(rounded, -0) || rounded === 0 ? 0 : rounded;
+    const sign = clean < 0 ? '-' : '';
+    const absStr = Math.abs(clean).toLocaleString('en-US', {
       minimumFractionDigits: dec,
       maximumFractionDigits: dec
     });
@@ -429,8 +483,10 @@
 
   function formatWholeMoney(v) {
     if (!Number.isFinite(v)) return currencySymbol(activeCurrency) + '0';
-    const sign = v < 0 ? '-' : '';
-    return sign + currencySymbol(activeCurrency) + Math.round(Math.abs(v)).toLocaleString('en-US');
+    const rounded = Math.round(v);
+    const clean = Object.is(rounded, -0) || rounded === 0 ? 0 : rounded;
+    const sign = clean < 0 ? '-' : '';
+    return sign + currencySymbol(activeCurrency) + Math.abs(clean).toLocaleString('en-US');
   }
 
   function formatPct(v, digits) {
@@ -445,14 +501,14 @@
     if (!Number.isFinite(price) || price <= 0) return 0;
     const dec = decimals !== undefined ? decimals : currencyDecimals(activeCurrency);
     if (dec === 0) {
-      if (mode === 'none') return Math.round(price);
+      if (mode === 'none') return Math.ceil(price - 1e-9);
       if (mode === '.00') return Math.ceil(price / 100) * 100;
       if (mode === '.95') return Math.ceil(price / 50) * 50;
       const ceilHundred = Math.ceil((price + 10) / 100) * 100;
       const candidate = ceilHundred - 10;
       return candidate >= price ? candidate : candidate + 100;
     }
-    if (mode === 'none') return roundMoney(price);
+    if (mode === 'none') return Math.ceil((price - 1e-9) * 100) / 100;
     const whole = Math.floor(price);
     if (mode === '.00') return Math.ceil(price);
     const suffix = mode === '.99' ? 0.99 : 0.95;
@@ -484,34 +540,41 @@
     let rounded = applyRounding(raw, rounding, dec);
     if (!Number.isFinite(rounded) || rounded <= 0) return null;
     const resultingMargin = ((rounded * (1 - feePct / 100) - fixed - landedCost) / rounded) * 100;
-    if (resultingMargin + 0.005 < floorPct && rounding !== 'none') {
-      rounded = dec === 0 ? rounded + 100 : roundMoney(rounded + 1);
+    if (resultingMargin + 0.0001 < floorPct) {
+      const step = rounding === 'none' ? (dec === 0 ? 1 : 0.01) : (dec === 0 ? 100 : 1);
+      rounded = roundCurrency(rounded + step, dec);
     }
     return rounded;
   }
 
   function computeOmnibus(price, compareAt, lowest30d, effectivePrice, decimals) {
     const dec = decimals !== undefined ? decimals : currencyDecimals(activeCurrency);
+    const tol = dec === 0 ? 0.5 : 0.005;
     const hasCompareAt = compareAt !== null && compareAt !== undefined && Number.isFinite(compareAt) && compareAt > 0;
     const hasLowest = lowest30d !== null && lowest30d !== undefined && Number.isFinite(lowest30d) && lowest30d > 0;
-    const isDiscounted = hasCompareAt && compareAt > price + 0.005;
-    if (!isDiscounted || !hasLowest) {
+    const roundedCompareAt = hasCompareAt ? roundCurrency(compareAt, dec) : null;
+    const roundedLowest = hasLowest ? roundCurrency(lowest30d, dec) : null;
+    const roundedPrice = roundCurrency(price, dec);
+    const isDiscounted = roundedCompareAt !== null && roundedCompareAt > roundedPrice + tol;
+    if (!isDiscounted || roundedLowest === null || roundedLowest <= 0) {
       return {
         omnibusViolation: false,
         omnibusExcessDelta: 0,
-        omnibusSafeCompareAt: hasCompareAt ? roundCurrency(compareAt, dec) : null
+        omnibusSafeCompareAt: roundedCompareAt
       };
     }
-    const excess = roundCurrency(compareAt - lowest30d, dec);
-    if (excess <= 0.005) {
+    const excess = roundCurrency(roundedCompareAt - roundedLowest, dec);
+    if (excess <= tol) {
       return {
         omnibusViolation: false,
         omnibusExcessDelta: 0,
-        omnibusSafeCompareAt: roundCurrency(compareAt, dec)
+        omnibusSafeCompareAt: roundedCompareAt
       };
     }
-    const targetPrice = effectivePrice !== null && Number.isFinite(effectivePrice) ? effectivePrice : price;
-    const safeCompareAt = lowest30d > targetPrice + 0.005 ? roundCurrency(lowest30d, dec) : null;
+    const targetPrice = effectivePrice !== null && Number.isFinite(effectivePrice)
+      ? roundCurrency(effectivePrice, dec)
+      : roundedPrice;
+    const safeCompareAt = roundedLowest > targetPrice + tol ? roundedLowest : null;
     return {
       omnibusViolation: true,
       omnibusExcessDelta: excess,
@@ -574,17 +637,33 @@
     const statusEl = $('dataset-status');
     const badgeEl = $('export-preserve-badge');
     if (uploadedCsv) {
-      statusEl.textContent =
-        uploadedCsv.skippedCount > 0
-          ? t('csv_loaded_skipped', {
-              file: uploadedCsv.filename,
-              count: dataset.length,
-              skipped: uploadedCsv.skippedCount
-            })
-          : t('csv_loaded', {
-              file: uploadedCsv.filename,
-              count: dataset.length
-            });
+      const aux = uploadedCsv.auxImageCount || 0;
+      const skipped = uploadedCsv.skippedCount || 0;
+      if (aux > 0 && skipped > 0) {
+        statusEl.textContent = t('csv_loaded_aux_skipped', {
+          file: uploadedCsv.filename,
+          count: dataset.length,
+          aux,
+          skipped
+        });
+      } else if (aux > 0) {
+        statusEl.textContent = t('csv_loaded_aux', {
+          file: uploadedCsv.filename,
+          count: dataset.length,
+          aux
+        });
+      } else if (skipped > 0) {
+        statusEl.textContent = t('csv_loaded_skipped', {
+          file: uploadedCsv.filename,
+          count: dataset.length,
+          skipped
+        });
+      } else {
+        statusEl.textContent = t('csv_loaded', {
+          file: uploadedCsv.filename,
+          count: dataset.length
+        });
+      }
       if (uploadedCsv.isShopifyFormat) {
         badgeEl.textContent = t('badge_preserved', { count: uploadedCsv.headers.length });
       } else {
@@ -704,9 +783,11 @@
         Math.max(0, fxAdjusted * (1 + totalDutyPct / 100) + freightFixed + fxAdjusted * (freightPct / 100)),
         dec
       );
+      const tol = dec === 0 ? 0.5 : 0.005;
       const netRevenue = item.price * (1 - c.feePct / 100) - c.feeFixed;
       const marginPct = item.price > 0 ? roundMoney(((netRevenue - landedCost) / item.price) * 100) : -100;
-      const status = marginPct < 0 ? 'loss' : marginPct < c.floorPct ? 'below_floor' : 'healthy';
+      const displayMarginPct = Math.abs(marginPct) < 0.05 ? 0 : marginPct;
+      const status = displayMarginPct < 0 ? 'loss' : marginPct < c.floorPct ? 'below_floor' : 'healthy';
       const breakEvenPrice = computeBreakEvenPrice(landedCost, c.feePct, c.feeFixed, dec);
       const solved = solveSafePrice(landedCost, c.floorPct, c.feePct, c.feeFixed, c.rounding, dec);
       const mathImpossible = solved === null;
@@ -718,7 +799,7 @@
       const rawCompareAt =
         clampOmnibusActive && omnibus.omnibusViolation ? omnibus.omnibusSafeCompareAt : item.compareAt;
       const exportedCompareAt =
-        rawCompareAt !== null && rawCompareAt !== undefined && rawCompareAt <= effectivePrice + 0.005
+        rawCompareAt !== null && rawCompareAt !== undefined && rawCompareAt <= effectivePrice + tol
           ? null
           : rawCompareAt;
 
@@ -946,6 +1027,11 @@
       if (key) el.setAttribute('placeholder', t(key));
     });
 
+    document.querySelectorAll('[data-i18n-aria-label]').forEach((el) => {
+      const key = el.getAttribute('data-i18n-aria-label');
+      if (key) el.setAttribute('aria-label', t(key));
+    });
+
     populateVendorSelect();
     updateDatasetMetaUi();
     updatePricingUi();
@@ -974,21 +1060,21 @@
       } else if (ch === '"') {
         inQuotes = true;
       } else if (ch === ',') {
-        row.push(field.trim());
+        row.push(field);
         field = '';
       } else if (ch === '\r') {
         continue;
       } else if (ch === '\n') {
-        row.push(field.trim());
-        if (row.some((c) => c.length > 0)) rows.push(row);
+        row.push(field);
+        if (row.some((c) => c.trim().length > 0)) rows.push(row);
         row = [];
         field = '';
       } else {
         field += ch;
       }
     }
-    row.push(field.trim());
-    if (row.some((c) => c.length > 0)) rows.push(row);
+    row.push(field);
+    if (row.some((c) => c.trim().length > 0)) rows.push(row);
     return rows;
   }
 
@@ -1028,7 +1114,7 @@
       return padded;
     });
 
-    const headers = rawHeaders.map((h) => h.toLowerCase().replace(/[^a-z0-9]/g, ''));
+    const headers = rawHeaders.map((h) => h.trim().toLowerCase().replace(/[^a-z0-9]/g, ''));
     const find = (aliases) => headers.findIndex((h) => aliases.includes(h));
 
     const handleIdx = find(['handle', 'producthandle']);
@@ -1050,6 +1136,8 @@
     const costIdx = find(['costperitem', 'cost', 'unitcost', 'suppliercost', 'cogs']);
     const vendorIdx = find(['vendor', 'supplier', 'brand']);
     const typeIdx = find(['type', 'producttype', 'category']);
+    const imageIdx = find(['imagesrc']);
+    const imgPosIdx = find(['imageposition']);
 
     if (priceIdx === -1 || costIdx === -1) {
       lastCsvError = { key: 'csv_err_cols' };
@@ -1059,6 +1147,7 @@
 
     const parsed = [];
     let skippedCount = 0;
+    let auxImageCount = 0;
     let detectedCurrency = null;
     let lastTitle = '';
     let lastHandle = '';
@@ -1067,30 +1156,52 @@
 
     for (let i = 0; i < rawRows.length; i++) {
       const cols = rawRows[i];
-      const title = (titleIdx >= 0 && cols[titleIdx]) ? cols[titleIdx] : lastTitle;
-      const handle = (handleIdx >= 0 && cols[handleIdx]) ? cols[handleIdx] : (lastHandle || title.toLowerCase().replace(/[^a-z0-9]+/g, '-'));
-      const vendor = (vendorIdx >= 0 && cols[vendorIdx]) ? cols[vendorIdx] : lastVendor;
-      const type = (typeIdx >= 0 && cols[typeIdx]) ? cols[typeIdx] : lastType;
-      if (title) lastTitle = title;
+      const rawHandle = handleIdx >= 0 ? cols[handleIdx].trim() : '';
+      const rawTitle = titleIdx >= 0 ? cols[titleIdx].trim() : '';
+      const rawVendor = vendorIdx >= 0 ? cols[vendorIdx].trim() : '';
+      const rawType = typeIdx >= 0 ? cols[typeIdx].trim() : '';
+
+      if (rawHandle && rawHandle !== lastHandle) {
+        lastTitle = '';
+        lastVendor = '';
+        lastType = '';
+      }
+
+      const title = rawTitle || lastTitle;
+      const handle = rawHandle || lastHandle || title.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+      const vendor = rawVendor || lastVendor;
+      const type = rawType || lastType;
+      if (rawTitle) lastTitle = rawTitle;
       if (handle) lastHandle = handle;
-      if (vendor) lastVendor = vendor;
-      if (type) lastType = type;
+      if (rawVendor) lastVendor = rawVendor;
+      if (rawType) lastType = rawType;
+
+      const priceCell = cols[priceIdx].trim();
+      const costCell = cols[costIdx].trim();
+      const hasAuxImage =
+        (imageIdx >= 0 && cols[imageIdx].trim() !== '') ||
+        (imgPosIdx >= 0 && cols[imgPosIdx].trim() !== '');
+      if (priceCell === '' && costCell === '' && handle && hasAuxImage) {
+        auxImageCount++;
+        continue;
+      }
 
       if (!detectedCurrency) {
         detectedCurrency =
-          detectCurrencyFromCell(cols[priceIdx]) || detectCurrencyFromCell(cols[costIdx]);
+          detectCurrencyFromCell(priceCell) || detectCurrencyFromCell(costCell);
       }
 
-      const price = parseNumber(cols[priceIdx]);
-      const cost = parseNumber(cols[costIdx]);
+      const price = parseNumber(priceCell);
+      const cost = parseNumber(costCell);
       if (price === null || cost === null || price < 0 || cost < 0) {
         skippedCount++;
         continue;
       }
 
-      const sku = (skuIdx >= 0 && cols[skuIdx]) ? cols[skuIdx] : 'SKU-' + String(i + 1).padStart(3, '0');
-      const compareAt = compareIdx >= 0 ? parseNumber(cols[compareIdx]) : null;
-      const lowest30d = lowest30dIdx >= 0 ? parseNumber(cols[lowest30dIdx]) : null;
+      const rawSku = skuIdx >= 0 ? cols[skuIdx].trim() : '';
+      const sku = rawSku || 'SKU-' + String(i + 1).padStart(3, '0');
+      const compareAt = compareIdx >= 0 ? parseNumber(cols[compareIdx].trim()) : null;
+      const lowest30d = lowest30dIdx >= 0 ? parseNumber(cols[lowest30dIdx].trim()) : null;
       parsed.push({
         rawRowIdx: i,
         handle: handle || sku.toLowerCase(),
@@ -1117,6 +1228,11 @@
       activeCurrency = detectedCurrency;
       const curSel = $('ctrl-currency');
       if (curSel) curSel.value = detectedCurrency;
+      const feeFixedEl = $('ctrl-fee-fixed');
+      if (feeFixedEl) {
+        const defFee = defaultFixedFee(detectedCurrency);
+        feeFixedEl.value = defFee.toFixed(currencyDecimals(detectedCurrency) === 0 ? 0 : 2);
+      }
     }
 
     dataset = parsed;
@@ -1128,6 +1244,7 @@
       compareIdx,
       costIdx,
       skippedCount,
+      auxImageCount,
       isShopifyFormat: handleIdx >= 0
     };
     clampOmnibusActive = false;
@@ -1164,6 +1281,19 @@
   if (currencySel) {
     currencySel.addEventListener('change', (e) => {
       activeCurrency = String(e.target.value || 'USD').toUpperCase();
+      const dec = currencyDecimals(activeCurrency);
+      const feeFixedEl = $('ctrl-fee-fixed');
+      if (feeFixedEl) {
+        feeFixedEl.value = defaultFixedFee(activeCurrency).toFixed(dec === 0 ? 0 : 2);
+      }
+      if (!uploadedCsv) {
+        const scale = CURRENCY_SCALE[activeCurrency] || 1;
+        dataset = buildScaledSample(activeCurrency);
+        const freightEl = $('ctrl-freight-val');
+        if (freightEl && $('ctrl-freight-mode').value === 'fixed') {
+          freightEl.value = roundCurrency(3.5 * scale, dec).toFixed(dec === 0 ? 0 : 2);
+        }
+      }
       computeAudit();
     });
   }
@@ -1237,6 +1367,10 @@
     activeCurrency = 'USD';
     const curSel = $('ctrl-currency');
     if (curSel) curSel.value = 'USD';
+    const feeFixedEl = $('ctrl-fee-fixed');
+    if (feeFixedEl) feeFixedEl.value = '0.30';
+    const freightEl = $('ctrl-freight-val');
+    if (freightEl && $('ctrl-freight-mode').value === 'fixed') freightEl.value = '3.50';
     activeVendor = '';
     searchQuery = '';
     $('ctrl-search').value = '';
@@ -1304,7 +1438,7 @@
                 : '';
           }
           if (updateCost && uploadedCsv.costIdx >= 0) {
-            target[uploadedCsv.costIdx] = r.landedCost.toFixed(dec);
+            target[uploadedCsv.costIdx] = r.shockedBase.toFixed(dec);
           }
         }
         preservedRows.push(target);
@@ -1331,7 +1465,7 @@
       r.sku,
       (r.safePrice !== null ? r.safePrice : r.price).toFixed(dec),
       r.exportedCompareAt !== null && r.exportedCompareAt !== undefined ? r.exportedCompareAt.toFixed(dec) : '',
-      (updateCost ? r.landedCost : r.cost).toFixed(dec)
+      (updateCost ? r.shockedBase : r.cost).toFixed(dec)
     ]);
     downloadCsv('inkbevel-margin-price-update.csv', headers, rows);
   });

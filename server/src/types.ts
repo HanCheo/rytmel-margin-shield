@@ -50,6 +50,7 @@ export interface CatalogVariant {
   lowestPrice30d?: number | null;
   lowestPrice30dObservedAt?: string | null;
   unitCost: number;
+  unitCostCurrency?: string | null;
   monthlyUnits?: number;
 }
 
@@ -85,6 +86,7 @@ export interface FxRates {
   rates: Record<string, number>;
   source: 'frankfurter' | 'fallback';
   fetchedAt: string;
+  unreliable?: boolean;
 }
 
 export interface MarginEvaluation {
@@ -139,6 +141,7 @@ export interface SupplierDiffItem {
   currentPrice: number | null;
   compareAtPrice: number | null;
   priorUnitCost: number | null;
+  priorUnitCostCurrency?: string | null;
   nextUnitCost: number;
   priorLandedCost: number | null;
   nextLandedCost: number | null;
@@ -162,6 +165,7 @@ export interface RepriceProposalItem {
   nextCompareAtPrice: number | null;
   priorUnitCost: number;
   nextUnitCost: number;
+  unitCostCurrency?: string | null;
   priorMarginPct: number;
   nextMarginPct: number;
   landedCost: number;

@@ -1,4 +1,4 @@
-import { currencyDecimals } from './landedCost';
+import { currencyDecimals, roundCurrency } from './landedCost';
 
 export type Lang = 'en' | 'ko';
 
@@ -82,19 +82,24 @@ export function formatCurrencyAmount(value: number | null, currency = 'USD'): st
   if (value === null || !Number.isFinite(value)) return '—';
   const code = (currency || 'USD').toUpperCase();
   const decimals = currencyDecimals(code);
-  const absFormatted = Math.abs(value).toLocaleString('en-US', {
+  const rounded = roundCurrency(value, decimals);
+  const clean = Object.is(rounded, -0) || rounded === 0 ? 0 : rounded;
+  const absFormatted = Math.abs(clean).toLocaleString('en-US', {
     minimumFractionDigits: decimals,
     maximumFractionDigits: decimals,
   });
-  const sign = value < 0 ? '-' : '';
+  const sign = clean < 0 ? '-' : '';
   const sym = CURRENCY_SYMBOLS[code];
   return sym ? `${sign}${sym}${absFormatted}` : `${sign}${code} ${absFormatted}`;
 }
 
 export function formatWholeCurrency(value: number, currency = 'USD'): string {
+  if (!Number.isFinite(value)) return '—';
   const code = (currency || 'USD').toUpperCase();
-  const absFormatted = Math.round(Math.abs(value)).toLocaleString('en-US');
-  const sign = value < 0 ? '-' : '';
+  const rounded = Math.round(value);
+  const clean = Object.is(rounded, -0) || rounded === 0 ? 0 : rounded;
+  const absFormatted = Math.abs(clean).toLocaleString('en-US');
+  const sign = clean < 0 ? '-' : '';
   const sym = CURRENCY_SYMBOLS[code];
   return sym ? `${sign}${sym}${absFormatted}` : `${sign}${code} ${absFormatted}`;
 }
@@ -142,11 +147,11 @@ const DICT = {
     preset_baseline: 'Baseline (0%)',
     preset_china: 'China Tariff +25%',
     preset_fx: 'EUR/FX Spike +8% (+3% Buf)',
-    preset_supplier: 'Supplier +12% & Freight +$4',
+    preset_supplier: 'Supplier +12% & Freight +{sym}4',
     sim_cost: 'Additional Cost Shock (%)',
     sim_duty: 'Extra Tariff / Duty (%)',
     sim_fx: 'FX Adverse Shift (%)',
-    sim_freight: 'Extra Freight ($/unit)',
+    sim_freight: 'Extra Freight ({sym}/unit)',
     sim_fx_buf: 'Extra FX Buffer (%)',
     pill_all: 'All ({count})',
     pill_loss: 'Loss ({count})',
@@ -308,10 +313,10 @@ const DICT = {
     ph_live_fx: 'Live FX',
     lbl_fx_buffer: 'FX Volatility Buffer (%)',
     lbl_duty: 'Customs Duty (%)',
-    lbl_freight_fixed: 'Freight Fixed ($/unit)',
+    lbl_freight_fixed: 'Freight Fixed ({sym}/unit)',
     lbl_freight_pct: 'Freight (%)',
     lbl_fee_pct: 'Payment Fee (%)',
-    lbl_fee_fixed: 'Payment Fixed ($)',
+    lbl_fee_fixed: 'Payment Fixed ({sym})',
     lbl_floor: 'Target Margin Floor (%)',
     lbl_rounding: 'Rounding',
     opt_exact: 'Exact',
@@ -334,6 +339,7 @@ const DICT = {
     chip_unmatched: 'Unmatched: {count}',
     chip_parse_warnings: 'Parse warnings: {count}',
     th_new_cost: 'New Cost',
+    th_cost_change: 'Unit Cost',
     th_new_landed: 'New Landed',
     th_margin_shift: 'Margin Shift',
     supplier_modal_title: 'Confirm Supplier CSV Update ({count} SKUs)',
@@ -352,6 +358,14 @@ const DICT = {
     title_reset_safe_price: 'Reset to auto-calculated safe price',
     title_omnibus_excess: 'Compare-at exceeds 30-day lowest ({low}) by {delta}',
     aria_confirm_reprice: 'Confirm safe repricing',
+    aria_language: 'Language',
+    aria_kpi_summary: 'Catalog margin summary',
+    aria_shock_simulator: 'What-if shock simulator',
+    aria_filter_variants: 'Filter variants',
+    aria_filter_vendor: 'Filter by vendor',
+    aria_select_market: 'Select Shopify Market',
+    aria_market_params: 'Active market tax and rounding parameters',
+    fx_short: 'FX',
     notice_omnibus_cleared: 'Cleared EU Omnibus compare-at clamp selection.',
     notice_plan_switched: 'Switched interactive demo to {plan} ({interval}).',
     job_label_reprice: 'Inkbevel Margin Reprice ({count} SKUs)',
@@ -412,7 +426,7 @@ const DICT = {
     tab_audit: '마진 보호 큐',
     tab_rules: '원가 규칙 & 환율',
     tab_supplier: '공급사 CSV 비교',
-    tab_markets: '멀티마켓 & FX',
+    tab_markets: '멀티마켓 & 환율',
     tab_history: '롤백 이력',
     tab_billing: '요금제 & 결제',
     banner_demo:
@@ -436,11 +450,11 @@ const DICT = {
     preset_baseline: '기준선 (0%)',
     preset_china: '대중 관세 +25%',
     preset_fx: 'EUR/환율 급등 +8% (+3% 버퍼)',
-    preset_supplier: '공급가 +12% & 운임 +$4',
+    preset_supplier: '공급가 +12% & 운임 +{sym}4',
     sim_cost: '추가 원가 충격 (%)',
     sim_duty: '추가 관세 (%)',
     sim_fx: '환율 불리 변동 (%)',
-    sim_freight: '추가 운임 ($/개)',
+    sim_freight: '추가 운임 ({sym}/개)',
     sim_fx_buf: '추가 환율 버퍼 (%)',
     pill_all: '전체 ({count})',
     pill_loss: '적자 ({count})',
@@ -602,10 +616,10 @@ const DICT = {
     ph_live_fx: '실시간 환율 사용',
     lbl_fx_buffer: '환율 변동성 버퍼 (%)',
     lbl_duty: '관세율 (%)',
-    lbl_freight_fixed: '고정 운임 ($/개)',
+    lbl_freight_fixed: '고정 운임 ({sym}/개)',
     lbl_freight_pct: '비율 운임 (%)',
     lbl_fee_pct: '결제 수수료 (%)',
-    lbl_fee_fixed: '고정 결제 수수료 ($)',
+    lbl_fee_fixed: '고정 결제 수수료 ({sym})',
     lbl_floor: '목표 마진 하한 (%)',
     lbl_rounding: '끝수 처리',
     opt_exact: '정확값',
@@ -628,6 +642,7 @@ const DICT = {
     chip_unmatched: '미일치: {count}',
     chip_parse_warnings: '파싱 경고: {count}',
     th_new_cost: '신규 원가',
+    th_cost_change: '상품 단가',
     th_new_landed: '신규 랜디드 원가',
     th_margin_shift: '마진 변화',
     supplier_modal_title: '공급사 CSV 변경 반영 확인 ({count}개 SKU)',
@@ -646,6 +661,14 @@ const DICT = {
     title_reset_safe_price: '자동 계산된 안전 판매가로 복원',
     title_omnibus_excess: '정가가 30일 최저가({low})를 {delta} 초과합니다',
     aria_confirm_reprice: '안전 가격 반영 확인',
+    aria_language: '언어 선택',
+    aria_kpi_summary: '카탈로그 마진 요약',
+    aria_shock_simulator: '시나리오 충격 시뮬레이터',
+    aria_filter_variants: '옵션 상태 필터',
+    aria_filter_vendor: '공급사 필터',
+    aria_select_market: 'Shopify 마켓 선택',
+    aria_market_params: '선택 마켓 세금 및 끝수 설정',
+    fx_short: '환율',
     notice_omnibus_cleared: 'EU Omnibus 정가 제한 선택을 해제했습니다.',
     notice_plan_switched: '인터랙티브 데모를 {plan} ({interval}) 플랜으로 전환했습니다.',
     job_label_reprice: 'Inkbevel 마진 가격 조정 ({count}개 SKU)',

@@ -43,18 +43,18 @@
   <body>
     <header class="topbar">
       <div class="container topbar-inner">
-        <a class="brand" href="#top" aria-label="Inkbevel Margin home">
+        <a class="brand" href="#top" aria-label="Inkbevel Margin home" data-i18n-aria-label="aria_home">
           <img src="./favicon.svg" alt="" width="30" height="30" class="brand-mark" />
           <span class="brand-name">Inkbevel Margin</span>
         </a>
-        <nav class="nav" aria-label="Primary navigation">
+        <nav class="nav" aria-label="Primary navigation" data-i18n-aria-label="aria_primary_nav">
           <a href="#audit-tool" data-i18n="nav_audit">CSV Audit Tool</a>
           <a href="#architecture" data-i18n="nav_how">How It Works</a>
           <a href="#pricing" data-i18n="nav_pricing">Pricing</a>
           <a href="mailto:support@inkbevel.com" data-i18n="nav_support">Support</a>
         </nav>
         <div class="topbar-actions">
-          <div class="lang-toggle" role="group" aria-label="Language">
+          <div class="lang-toggle" role="group" aria-label="Language" data-i18n-aria-label="aria_language">
             <button type="button" class="lang-btn is-active" data-lang="en" aria-pressed="true">EN</button>
             <button type="button" class="lang-btn" data-lang="ko" aria-pressed="false">한국어</button>
           </div>
@@ -83,7 +83,7 @@
               <span data-i18n="hero_privacy">Runs 100% inside your browser. Zero CSV files leave your device. No signup required.</span>
             </p>
           </div>
-          <div class="hero-formula" aria-label="Landed cost and EU Omnibus calculation model">
+          <div class="hero-formula" aria-label="Landed cost and EU Omnibus calculation model" data-i18n-aria-label="aria_formula">
             <div class="formula-header">
               <span class="formula-title" data-i18n="formula_title">Landed Cost, Break-Even &amp; Omnibus Model</span>
               <span class="formula-badge" data-i18n="formula_badge">Verified Math</span>
@@ -136,7 +136,7 @@
           </div>
 
           <div class="workbench">
-            <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="Drop Shopify Product Export or supplier cost CSV here">
+            <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="Drop Shopify Product Export or supplier cost CSV here" data-i18n-aria-label="aria_dropzone">
               <div class="dropzone-left">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z" />
@@ -151,7 +151,7 @@
 
             <div id="math-warning" class="inline-alert inline-alert-warn" role="status" hidden></div>
 
-            <div class="preset-bar" role="group" aria-label="Scenario presets">
+            <div class="preset-bar" role="group" aria-label="Scenario presets" data-i18n-aria-label="aria_presets">
               <span class="preset-label" data-i18n="presets_label">Scenario Presets</span>
               <div class="preset-chips">
                 <button type="button" class="preset-chip" data-preset="baseline" aria-pressed="false" data-i18n="preset_baseline">Baseline (0%)</button>
@@ -161,7 +161,7 @@
               </div>
             </div>
 
-            <form id="shock-form" class="shock-form" aria-label="Landed cost and margin shock controls">
+            <form id="shock-form" class="shock-form" aria-label="Landed cost and margin shock controls" data-i18n-aria-label="aria_shock_form">
               <div class="controls-grid controls-primary">
                 <div class="field">
                   <label for="ctrl-cost-pct" data-i18n="ctrl_cost">Supplier Cost Shift (%)</label>
@@ -181,7 +181,7 @@
                 </div>
                 <div class="field">
                   <label for="ctrl-floor-pct" data-i18n="ctrl_floor">Target Margin Floor (%)</label>
-                  <input id="ctrl-floor-pct" type="number" step="1" min="5" max="99" value="35" />
+                  <input id="ctrl-floor-pct" type="number" step="1" min="0" max="99" value="35" />
                 </div>
               </div>
 
@@ -207,7 +207,7 @@
                     <label for="ctrl-freight-val" data-i18n="ctrl_freight">Inbound Freight</label>
                     <div class="input-joined">
                       <input id="ctrl-freight-val" type="number" step="0.25" min="0" max="1000000" value="3.50" />
-                      <select id="ctrl-freight-mode" aria-label="Inbound freight unit">
+                      <select id="ctrl-freight-mode" aria-label="Inbound freight unit" data-i18n-aria-label="aria_freight_mode">
                         <option value="fixed" selected data-i18n="opt_fixed">Fixed/unit</option>
                         <option value="pct" data-i18n="opt_pct">% cost</option>
                       </select>
@@ -238,7 +238,7 @@
               </details>
             </form>
 
-            <div class="summary-strip" aria-label="Financial impact summary">
+            <div class="summary-strip" aria-label="Financial impact summary" data-i18n-aria-label="aria_summary">
               <div class="summary-cell">
                 <span class="summary-label" data-i18n="kpi_loss_label">Loss-Making SKUs (&lt;0%)</span>
                 <strong id="kpi-loss" class="summary-val val-loss mono">0</strong>
@@ -263,7 +263,7 @@
 
             <div class="table-toolbar">
               <div class="toolbar-filters">
-                <div class="filter-pills" role="tablist" aria-label="Filter SKUs by margin health">
+                <div class="filter-pills" role="tablist" aria-label="Filter SKUs by margin health" data-i18n-aria-label="aria_filter_pills">
                   <button type="button" class="pill is-active" data-filter="all" role="tab" aria-selected="true">
                     <span data-i18n="pill_all">All</span> <span id="count-all" class="pill-count mono">0</span>
                   </button>
@@ -288,8 +288,9 @@
                     placeholder="Search SKU, product, vendor, type…"
                     data-i18n-placeholder="search_placeholder"
                     aria-label="Search SKUs by SKU, product, vendor, or type"
+                    data-i18n-aria-label="aria_search"
                   />
-                  <select id="ctrl-vendor" class="toolbar-select" aria-label="Filter by vendor">
+                  <select id="ctrl-vendor" class="toolbar-select" aria-label="Filter by vendor" data-i18n-aria-label="aria_vendor">
                     <option value="">All Vendors</option>
                   </select>
                   <label class="sort-control" for="ctrl-sort">
@@ -308,7 +309,7 @@
                   <span id="export-preserve-badge" class="preserve-badge">Shopify multi-variant format (8 columns)</span>
                   <label class="cost-toggle" for="ctrl-export-cost">
                     <input id="ctrl-export-cost" type="checkbox" />
-                    <span data-i18n="export_cost_toggle">Update Cost per item column</span>
+                    <span data-i18n="export_cost_toggle">Update Cost per item (shifted unit cost)</span>
                   </label>
                 </div>
                 <div class="export-buttons">
@@ -390,7 +391,7 @@
                 Start free with the in-browser CSV Margin &amp; EU Omnibus Audit ($0 forever). All paid plans include a 14-day free trial via Shopify Billing.
               </p>
             </div>
-            <div class="billing-toggle" role="group" aria-label="Billing interval">
+            <div class="billing-toggle" role="group" aria-label="Billing interval" data-i18n-aria-label="aria_billing">
               <button type="button" class="pill is-active" data-billing="monthly" aria-pressed="true" data-i18n="bill_monthly">Monthly</button>
               <button type="button" class="pill" data-billing="annual" aria-pressed="false" data-i18n="bill_annual">Annual (Save 20%)</button>
             </div>

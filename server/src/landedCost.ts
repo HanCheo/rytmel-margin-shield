@@ -38,6 +38,10 @@ export function currencyDecimals(currency?: string | null): 0 | 2 {
   return ZERO_DECIMAL_CURRENCIES[code] ? 0 : 2;
 }
 
+export function defaultPaymentFeeFixed(currency?: string | null): number {
+  return currencyDecimals(currency) === 0 ? 0 : DEFAULT_PAYMENT_FEE_FIXED;
+}
+
 export function roundMoney(value: number): number {
   return Math.round((value + Number.EPSILON) * 100) / 100;
 }
@@ -131,14 +135,14 @@ export function applyPsychRounding(
 ): number {
   if (!Number.isFinite(price) || price <= 0) return 0;
   if (decimals === 0) {
-    if (rounding === 'none') return Math.round(price);
+    if (rounding === 'none') return Math.ceil(Math.max(0, price - 1e-9));
     if (rounding === '.00') return Math.ceil(price / 100) * 100;
     if (rounding === '.95') return Math.ceil(price / 50) * 50;
     const ceilHundred = Math.ceil((price + 10) / 100) * 100;
     const candidate = ceilHundred - 10;
     return candidate >= price ? candidate : candidate + 100;
   }
-  if (rounding === 'none') return roundMoney(price);
+  if (rounding === 'none') return Math.ceil(Math.max(0, price - 1e-9) * 100) / 100;
   const whole = Math.floor(price);
   if (rounding === '.00') return Math.ceil(price);
   const suffix = rounding === '.99' ? 0.99 : 0.95;
@@ -170,10 +174,11 @@ export function solveSafePrice(
   const rawPrice = numerator / denom;
   if (!Number.isFinite(rawPrice) || rawPrice < 0) return null;
   const rounded = applyPsychRounding(rawPrice, rounding, decimals);
-  // Guarantee psychological rounding never leaves margin below target floor
+  // Guarantee rounding never leaves margin below target floor
   const resultingMargin = computeNetMarginPct(rounded, safeLanded, safeFeePct, safeFeeFixed);
-  if (resultingMargin + 0.005 < safeFloorPct && rounding !== 'none') {
-    return decimals === 0 ? rounded + 100 : roundMoney(rounded + 1);
+  if (resultingMargin + 0.005 < safeFloorPct) {
+    const step = decimals === 0 ? (rounding === 'none' ? 1 : 100) : rounding === 'none' ? 0.01 : 1;
+    return roundCurrency(rounded + step, decimals);
   }
   return rounded;
 }
@@ -188,6 +193,7 @@ export function computeOmnibusCompliance(
   compareAtPrice: number | null,
   lowestPrice30d: number | null,
   effectiveNextPrice?: number | null,
+  decimals: 0 | 2 = 2,
 ): {
   omnibusViolation: boolean;
   omnibusExcessDelta: number;
@@ -203,22 +209,29 @@ export function computeOmnibusCompliance(
     return {
       omnibusViolation: false,
       omnibusExcessDelta: 0,
-      omnibusSafeCompareAt: compareAtPrice,
+      omnibusSafeCompareAt:
+        compareAtPrice !== null && Number.isFinite(compareAtPrice)
+          ? roundCurrency(compareAtPrice, decimals)
+          : compareAtPrice,
     };
   }
 
+  const tol = decimals === 0 ? 0.5 : 0.005;
   const sellingPrice =
     effectiveNextPrice !== undefined && effectiveNextPrice !== null && Number.isFinite(effectiveNextPrice)
       ? effectiveNextPrice
       : currentPrice;
-  const showsDiscount = compareAtPrice > currentPrice + 0.005;
-  const exceeds30d = compareAtPrice > lowestPrice30d + 0.005;
+  const showsDiscount = compareAtPrice > currentPrice + tol;
+  const exceeds30d = compareAtPrice > lowestPrice30d + tol;
   const omnibusViolation = showsDiscount && exceeds30d;
-  const omnibusExcessDelta = omnibusViolation ? roundMoney(compareAtPrice - lowestPrice30d) : 0;
+  const omnibusExcessDelta = omnibusViolation
+    ? roundCurrency(compareAtPrice - lowestPrice30d, decimals)
+    : 0;
 
-  let omnibusSafeCompareAt: number | null = compareAtPrice;
+  let omnibusSafeCompareAt: number | null = roundCurrency(compareAtPrice, decimals);
   if (omnibusViolation) {
-    omnibusSafeCompareAt = lowestPrice30d > sellingPrice + 0.005 ? roundMoney(lowestPrice30d) : null;
+    omnibusSafeCompareAt =
+      lowestPrice30d > sellingPrice + tol ? roundCurrency(lowestPrice30d, decimals) : null;
   }
 
   return {
@@ -299,21 +312,35 @@ export function evaluateVariantMargin(
   const freightPct = Math.max(0, rule?.freightPct ?? 0);
   const fxBufferPct = Math.max(0, (rule?.fxBufferPct ?? 0) + (shock.fxBufferPct ?? 0));
   const paymentFeePct = Math.max(0, rule?.paymentFeePct ?? DEFAULT_PAYMENT_FEE_PCT);
-  const paymentFeeFixed = Math.max(0, rule?.paymentFeeFixed ?? DEFAULT_PAYMENT_FEE_FIXED);
+  const paymentFeeFixed = Math.max(
+    0,
+    rule?.paymentFeeFixed ?? defaultPaymentFeeFixed(shopCurrency),
+  );
   const targetFloorPct = Math.max(0, rule?.targetMarginFloorPct ?? DEFAULT_TARGET_FLOOR_PCT);
   const rounding: RoundingMode = rule?.rounding ?? '.99';
 
-  const supplierDecimals = currencyDecimals(supplierCurrency);
+  const unitCostCurrency = variant.unitCostCurrency
+    ? variant.unitCostCurrency.trim().toUpperCase()
+    : null;
+  const costAlreadyInShopCurrency = Boolean(unitCostCurrency && unitCostCurrency === shopCurrency);
+  const effectiveCostCurrency = costAlreadyInShopCurrency
+    ? shopCurrency
+    : (unitCostCurrency || supplierCurrency);
+  const costDecimals = currencyDecimals(effectiveCostCurrency);
   const baseUnitCost = roundCurrency(
     Math.max(0, variant.unitCost * (1 + (shock.costChangePct ?? 0) / 100)),
-    supplierDecimals,
+    costDecimals,
   );
-  const fxMultiplier = resolveFxMultiplier(
-    supplierCurrency,
-    fxRates,
-    rule?.fxRateOverride ?? null,
-    shock.fxShockPct ?? 0,
-  );
+  const fxMultiplier = costAlreadyInShopCurrency
+    ? Math.max(0.0001, 1 + (shock.fxShockPct ?? 0) / 100)
+    : resolveFxMultiplier(
+        effectiveCostCurrency,
+        fxRates,
+        unitCostCurrency && unitCostCurrency !== supplierCurrency.toUpperCase()
+          ? null
+          : (rule?.fxRateOverride ?? null),
+        shock.fxShockPct ?? 0,
+      );
   const landedCost = computeLandedCost(
     baseUnitCost,
     fxMultiplier,
@@ -327,9 +354,10 @@ export function evaluateVariantMargin(
   const rawNetRevenue = variant.price * (1 - paymentFeePct / 100) - paymentFeeFixed;
   const netRevenue = roundCurrency(rawNetRevenue, decimals);
   const netMarginPct = computeNetMarginPct(variant.price, landedCost, paymentFeePct, paymentFeeFixed);
+  const displayMarginPct = Math.abs(netMarginPct) < 0.05 ? 0 : netMarginPct;
 
   const status: MarginStatus =
-    netMarginPct < 0 ? 'loss' : netMarginPct < targetFloorPct ? 'below_floor' : 'healthy';
+    displayMarginPct < 0 ? 'loss' : displayMarginPct < targetFloorPct ? 'below_floor' : 'healthy';
 
   const safePrice = solveSafePrice(
     landedCost,
@@ -356,6 +384,7 @@ export function evaluateVariantMargin(
     variant.compareAtPrice,
     lowestPrice30d,
     recommendedPrice ?? variant.price,
+    decimals,
   );
 
   const monthlyUnits = Math.max(1, variant.monthlyUnits ?? DEFAULT_MONTHLY_UNITS);
@@ -450,7 +479,13 @@ export function parseCsvMatrix(text: string): string[][] {
 
 function parseNumeric(raw: string | undefined): number | null {
   if (!raw) return null;
-  const cleaned = raw.replace(/[$,%\s€£¥₩]/g, '').replace(/,/g, '');
+  const cleaned = raw
+    .replace(
+      /(?:CA\$|A\$|US\$|HK\$|NZ\$|S\$|USD|EUR|GBP|JPY|KRW|CAD|AUD|CNY|CHF|MXN|SEK|NOK|DKK|SGD|HKD|NZD|TWD|PLN|BRL|INR|ZAR|THB|PHP|MYR|IDR|CZK|HUF|ILS|TRY)/gi,
+      '',
+    )
+    .replace(/[$,%\s€£¥₩]/g, '')
+    .replace(/,/g, '');
   if (!cleaned) return null;
   const n = Number(cleaned);
   return Number.isFinite(n) ? n : null;
@@ -482,7 +517,7 @@ export function parseSupplierCsv(csvText: string): { rows: SupplierCsvRow[]; err
     };
   }
 
-  const rows: SupplierCsvRow[] = [];
+  const deduped = new Map<string, SupplierCsvRow>();
   const errors: string[] = [];
 
   for (let r = 1; r < matrix.length; r++) {
@@ -498,15 +533,21 @@ export function parseSupplierCsv(csvText: string): { rows: SupplierCsvRow[]; err
       continue;
     }
     const rawCurrency = currencyIdx >= 0 ? (line[currencyIdx] ?? '').trim() : '';
-    rows.push({
+    const currency = rawCurrency ? rawCurrency.toUpperCase() : null;
+    const normalizedCost = currency ? roundCurrency(cost, currencyDecimals(currency)) : cost;
+    const key = sku.toLowerCase();
+    if (deduped.has(key)) {
+      errors.push(`Row ${r + 1} (${sku}): duplicate SKU replaced previous entry.`);
+    }
+    deduped.set(key, {
       sku,
-      cost,
-      currency: rawCurrency ? rawCurrency.toUpperCase() : null,
+      cost: normalizedCost,
+      currency,
       dutyPct: dutyIdx >= 0 ? parseNumeric(line[dutyIdx]) : null,
       freightFixed: freightIdx >= 0 ? parseNumeric(line[freightIdx]) : null,
       freightPct: freightPctIdx >= 0 ? parseNumeric(line[freightPctIdx]) : null,
     });
   }
 
-  return { rows, errors };
+  return { rows: Array.from(deduped.values()), errors };
 }

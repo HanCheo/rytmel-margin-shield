@@ -1,6 +1,7 @@
 import { Pencil, Plus, Save, Trash2, X } from 'lucide-react';
 import { useRef, useState, type FormEvent } from 'react';
-import { formatCurrencyAmount, t, type Lang } from '../lib/i18n';
+import { currencySymbol, formatCurrencyAmount, t, type Lang } from '../lib/i18n';
+import { defaultPaymentFeeFixed } from '../lib/landedCost';
 import type { CostRule, CostRuleScope, FxRates, PlanLimits, RoundingMode } from '../types';
 
 interface RulesPanelProps {
@@ -37,8 +38,11 @@ export function RulesPanel({
   const [dutyPct, setDutyPct] = useState('15');
   const [freightFixed, setFreightFixed] = useState('4.00');
   const [freightPct, setFreightPct] = useState('0');
+  const defaultFeeStr = defaultPaymentFeeFixed(fx.base).toFixed(
+    defaultPaymentFeeFixed(fx.base) === 0 ? 0 : 2,
+  );
   const [paymentFeePct, setPaymentFeePct] = useState('2.9');
-  const [paymentFeeFixed, setPaymentFeeFixed] = useState('0.30');
+  const [paymentFeeFixed, setPaymentFeeFixed] = useState(defaultFeeStr);
   const [targetMarginFloorPct, setTargetMarginFloorPct] = useState('35');
   const [rounding, setRounding] = useState<RoundingMode>('.99');
   const [autoApply, setAutoApply] = useState(false);
@@ -56,7 +60,7 @@ export function RulesPanel({
     setFreightFixed('4.00');
     setFreightPct('0');
     setPaymentFeePct('2.9');
-    setPaymentFeeFixed('0.30');
+    setPaymentFeeFixed(defaultFeeStr);
     setTargetMarginFloorPct('35');
     setRounding('.99');
     setAutoApply(false);
@@ -100,9 +104,11 @@ export function RulesPanel({
       dutyPct: Math.max(0, Number(dutyPct) || 0),
       freightFixed: Number(freightFixed) || 0,
       freightPct: Number(freightPct) || 0,
-      paymentFeePct: Number(paymentFeePct) || 0,
-      paymentFeeFixed: Number(paymentFeeFixed) || 0,
-      targetMarginFloorPct: Number(targetMarginFloorPct) || 30,
+      paymentFeePct: Math.max(0, Number(paymentFeePct) || 0),
+      paymentFeeFixed: Math.max(0, Number(paymentFeeFixed) || 0),
+      targetMarginFloorPct: Number.isFinite(Number(targetMarginFloorPct))
+        ? Math.max(0, Number(targetMarginFloorPct))
+        : 30,
       rounding,
       autoApply: limits.allowAutoReprice ? autoApply : false,
       enabled: editingRuleId ? editingEnabled : true,
@@ -232,12 +238,16 @@ export function RulesPanel({
                           type="button"
                           className="btn btn-secondary btn-sm"
                           disabled={busy}
-                          onClick={() =>
-                            onSaveRule({
+                          onClick={() => {
+                            const nextEnabled = !rule.enabled;
+                            if (editingRuleId === rule.id) {
+                              setEditingEnabled(nextEnabled);
+                            }
+                            void onSaveRule({
                               ...rule,
-                              enabled: !rule.enabled,
-                            })
-                          }
+                              enabled: nextEnabled,
+                            });
+                          }}
                         >
                           {rule.enabled ? t(lang, 'btn_disable') : t(lang, 'btn_enable')}
                         </button>
@@ -341,6 +351,8 @@ export function RulesPanel({
                 <option value="CNY">CNY</option>
                 <option value="JPY">JPY</option>
                 <option value="CAD">CAD</option>
+                <option value="KRW">KRW</option>
+                <option value="AUD">AUD</option>
               </select>
             </div>
             <div className="field">
@@ -380,7 +392,9 @@ export function RulesPanel({
               />
             </div>
             <div className="field">
-              <label htmlFor="rule-freight">{t(lang, 'lbl_freight_fixed')}</label>
+              <label htmlFor="rule-freight">
+                {t(lang, 'lbl_freight_fixed', { sym: currencySymbol(fx.base) })}
+              </label>
               <input
                 id="rule-freight"
                 type="number"
@@ -414,7 +428,9 @@ export function RulesPanel({
               />
             </div>
             <div className="field">
-              <label htmlFor="rule-fee-fixed">{t(lang, 'lbl_fee_fixed')}</label>
+              <label htmlFor="rule-fee-fixed">
+                {t(lang, 'lbl_fee_fixed', { sym: currencySymbol(fx.base) })}
+              </label>
               <input
                 id="rule-fee-fixed"
                 type="number"
@@ -430,7 +446,7 @@ export function RulesPanel({
                 id="rule-floor"
                 type="number"
                 step="1"
-                min="5"
+                min="0"
                 max="90"
                 value={targetMarginFloorPct}
                 onChange={(e) => setTargetMarginFloorPct(e.target.value)}

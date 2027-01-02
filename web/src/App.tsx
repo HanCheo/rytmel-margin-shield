@@ -43,6 +43,7 @@ import {
 import {
   computeOmnibusCompliance,
   currencyDecimals,
+  defaultPaymentFeeFixed,
   roundCurrency,
   roundMoney,
 } from './lib/landedCost';
@@ -297,7 +298,7 @@ export function App() {
       const effectivePrice = hasOverride ? overrideVal : ev.recommendedPrice;
       const rule = ev.appliedRuleId ? ruleById.get(ev.appliedRuleId) : null;
       const feePct = rule?.paymentFeePct ?? 2.9;
-      const feeFixed = rule?.paymentFeeFixed ?? 0.3;
+      const feeFixed = rule?.paymentFeeFixed ?? defaultPaymentFeeFixed(shopCurrency);
 
       if (effectivePrice === null) {
         return {
@@ -332,7 +333,7 @@ export function App() {
         projectedMonthlyGain,
       };
     },
-    [priceOverrides, ruleById, shopDecimals],
+    [priceOverrides, ruleById, shopCurrency, shopDecimals],
   );
 
   const vendors = useMemo(() => {
@@ -432,16 +433,18 @@ export function App() {
       const isClamped = e.omnibusViolation && clampOmnibusIds.has(e.variant.variantId);
       if (metrics.effectivePrice === null && !isClamped) continue;
       const nextPrice = metrics.effectivePrice ?? e.variant.price;
+      const tol = shopDecimals === 0 ? 0.5 : 0.005;
       const rawCompareAt = isClamped
         ? computeOmnibusCompliance(
             e.variant.price,
             e.variant.compareAtPrice,
             e.lowestPrice30d,
             nextPrice,
+            shopDecimals,
           ).omnibusSafeCompareAt
         : e.variant.compareAtPrice;
       const nextCompareAtPrice =
-        rawCompareAt !== null && rawCompareAt <= nextPrice + 0.005 ? null : rawCompareAt;
+        rawCompareAt !== null && rawCompareAt <= nextPrice + tol ? null : rawCompareAt;
       items.push({
         productId: e.variant.productId,
         variantId: e.variant.variantId,
@@ -465,7 +468,7 @@ export function App() {
       });
     }
     return items;
-  }, [audit, selectedIds, clampOmnibusIds, computeEffectiveMetrics]);
+  }, [audit, selectedIds, clampOmnibusIds, computeEffectiveMetrics, shopDecimals]);
 
   function handleOverrideChange(variantId: string, rawValue: string) {
     setPriceDrafts((prev) => ({ ...prev, [variantId]: rawValue }));
@@ -538,7 +541,22 @@ export function App() {
   function handleClampAllOmnibus() {
     if (omnibusViolatorIds.length === 0) return;
     if (allOmnibusClamped) {
+      const omnibusOnlyIds = new Set(
+        (audit?.evaluations ?? [])
+          .filter(
+            (e) =>
+              e.omnibusViolation &&
+              e.recommendedPrice === null &&
+              !(e.variant.variantId in priceOverrides),
+          )
+          .map((e) => e.variant.variantId),
+      );
       setClampOmnibusIds(new Set());
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        for (const id of omnibusOnlyIds) next.delete(id);
+        return next;
+      });
       setNotice({
         kind: 'good',
         text: t(lang, 'notice_omnibus_cleared'),
@@ -748,7 +766,7 @@ export function App() {
                 </span>
               </>
             )}
-            <div className="lang-toggle" role="group" aria-label="Language">
+            <div className="lang-toggle" role="group" aria-label={t(lang, 'aria_language')}>
               <button
                 type="button"
                 className={`lang-btn ${lang === 'en' ? 'is-active' : ''}`}
@@ -867,7 +885,7 @@ export function App() {
 
         {audit && tab === 'audit' && (
           <>
-            <div className="kpi-strip" aria-label="Catalog margin summary">
+            <div className="kpi-strip" aria-label={t(lang, 'aria_kpi_summary')}>
               <div className="kpi-cell">
                 <span className="kpi-label">{t(lang, 'kpi_loss')}</span>
                 <strong className="kpi-val val-loss mono">{audit.summary.lossSkus}</strong>
@@ -953,14 +971,14 @@ export function App() {
                         aria-pressed={active}
                         onClick={() => setShock({ ...preset.shock })}
                       >
-                        {t(lang, preset.labelKey)}
+                        {t(lang, preset.labelKey, { sym: currencySymbol(shopCurrency) })}
                       </button>
                     );
                   })}
                 </div>
               </div>
 
-              <div className="controls-row" aria-label="What-if shock simulator">
+              <div className="controls-row" aria-label={t(lang, 'aria_shock_simulator')}>
                 <div className="field">
                   <label htmlFor="sim-cost">{t(lang, 'sim_cost')}</label>
                   <input
@@ -1004,7 +1022,9 @@ export function App() {
                   />
                 </div>
                 <div className="field">
-                  <label htmlFor="sim-freight">{t(lang, 'sim_freight')}</label>
+                  <label htmlFor="sim-freight">
+                    {t(lang, 'sim_freight', { sym: currencySymbol(shopCurrency) })}
+                  </label>
                   <input
                     id="sim-freight"
                     type="number"
@@ -1043,7 +1063,7 @@ export function App() {
 
               <div className="toolbar">
                 <div className="toolbar-left">
-                  <div className="pills" role="tablist" aria-label="Filter variants">
+                  <div className="pills" role="tablist" aria-label={t(lang, 'aria_filter_variants')}>
                     {(
                       [
                         ['all', t(lang, 'pill_all', { count: scopedCounts.all })],
@@ -1074,7 +1094,7 @@ export function App() {
                     />
                     <select
                       className="toolbar-select"
-                      aria-label="Filter by vendor"
+                      aria-label={t(lang, 'aria_filter_vendor')}
                       value={vendorFilter}
                       onChange={(e) => setVendorFilter(e.target.value)}
                     >

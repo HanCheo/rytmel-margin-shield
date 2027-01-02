@@ -1,6 +1,7 @@
 import type { FxRates } from './types.js';
 
 const CACHE_TTL_MS = 5 * 60_000;
+const NEGATIVE_CACHE_TTL_MS = 60_000;
 const FETCH_TIMEOUT_MS = 4_000;
 
 export const FALLBACK_FX_RATES: Record<string, number> = {
@@ -14,19 +15,44 @@ export const FALLBACK_FX_RATES: Record<string, number> = {
   KRW: 1395.0,
   MXN: 20.1,
   CHF: 0.88,
+  SEK: 10.75,
+  NOK: 11.05,
+  DKK: 6.86,
+  SGD: 1.34,
+  HKD: 7.78,
+  NZD: 1.69,
+  TWD: 32.5,
+  PLN: 4.05,
+  BRL: 5.85,
+  INR: 84.5,
+  ZAR: 18.2,
+  THB: 34.4,
+  PHP: 58.6,
+  MYR: 4.44,
+  IDR: 15900.0,
+  CZK: 23.8,
+  HUF: 388.0,
+  ILS: 3.72,
+  TRY: 34.8,
 };
 
-function rebaseFallbackRates(normalizedBase: string): Record<string, number> {
+function rebaseFallbackRates(normalizedBase: string): {
+  rates: Record<string, number>;
+  supported: boolean;
+} {
   const basePerUsd = FALLBACK_FX_RATES[normalizedBase];
-  if (normalizedBase === 'USD' || !basePerUsd || basePerUsd <= 0) {
-    return { ...FALLBACK_FX_RATES, [normalizedBase]: 1 };
+  if (!basePerUsd || basePerUsd <= 0) {
+    return { rates: { [normalizedBase]: 1 }, supported: false };
+  }
+  if (normalizedBase === 'USD') {
+    return { rates: { ...FALLBACK_FX_RATES, USD: 1 }, supported: true };
   }
   const rebased: Record<string, number> = {};
   for (const [code, ratePerUsd] of Object.entries(FALLBACK_FX_RATES)) {
     rebased[code] = Math.round((ratePerUsd / basePerUsd) * 1_000_000) / 1_000_000;
   }
   rebased[normalizedBase] = 1;
-  return rebased;
+  return { rates: rebased, supported: true };
 }
 
 const fxCache = new Map<string, { data: FxRates; expiresAt: number }>();
@@ -38,7 +64,7 @@ export async function getFxRates(base = 'USD'): Promise<FxRates> {
     return cached.data;
   }
 
-  const fallbackRates = rebaseFallbackRates(normalizedBase);
+  const fallback = rebaseFallbackRates(normalizedBase);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
 
@@ -59,20 +85,23 @@ export async function getFxRates(base = 'USD'): Promise<FxRates> {
     const result: FxRates = {
       base: normalizedBase,
       date: body.date ?? new Date().toISOString().slice(0, 10),
-      rates: { ...fallbackRates, ...body.rates, [normalizedBase]: 1 },
+      rates: { ...(fallback.supported ? fallback.rates : {}), ...body.rates, [normalizedBase]: 1 },
       source: 'frankfurter',
       fetchedAt: new Date().toISOString(),
     };
     fxCache.set(normalizedBase, { data: result, expiresAt: Date.now() + CACHE_TTL_MS });
     return result;
   } catch {
-    return {
+    const result: FxRates = {
       base: normalizedBase,
       date: new Date().toISOString().slice(0, 10),
-      rates: fallbackRates,
+      rates: fallback.rates,
       source: 'fallback',
       fetchedAt: new Date().toISOString(),
+      ...(fallback.supported ? {} : { unreliable: true }),
     };
+    fxCache.set(normalizedBase, { data: result, expiresAt: Date.now() + NEGATIVE_CACHE_TTL_MS });
+    return result;
   } finally {
     clearTimeout(timer);
   }

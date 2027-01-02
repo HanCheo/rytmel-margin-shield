@@ -547,7 +547,12 @@ class FirestoreStore implements Store {
   async listPendingDeletions(): Promise<string[]> {
     const snap = await this.db.collection('pending_deletions').get();
     return snap.docs
-      .map((d) => String((d.data() as { shop?: string }).shop || ''))
+      .map((d) => {
+        const data: unknown = d.data();
+        return data && typeof data === 'object' && 'shop' in data && typeof data.shop === 'string'
+          ? data.shop
+          : '';
+      })
       .filter(Boolean);
   }
 

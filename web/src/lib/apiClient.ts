@@ -34,11 +34,67 @@ import {
 export const IS_STATIC_DEMO = import.meta.env.VITE_DEMO_ONLY === 'true';
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
 
+const DEMO_STATE_STORAGE_KEY = 'inkbevel_demo_state_v1';
+
+interface PersistedDemoState {
+  version: 1;
+  catalog: CatalogVariant[];
+  rules: CostRule[];
+  jobs: RepriceJob[];
+  plan: PlanKey;
+}
+
+function loadPersistedDemoState(): PersistedDemoState | null {
+  if (!IS_STATIC_DEMO || typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(DEMO_STATE_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<PersistedDemoState>;
+    if (
+      parsed.version !== 1 ||
+      !Array.isArray(parsed.catalog) ||
+      !Array.isArray(parsed.rules) ||
+      !Array.isArray(parsed.jobs) ||
+      typeof parsed.plan !== 'string' ||
+      !(parsed.plan in PLAN_LIMITS)
+    ) {
+      return null;
+    }
+    return {
+      version: 1,
+      catalog: parsed.catalog as CatalogVariant[],
+      rules: parsed.rules as CostRule[],
+      jobs: parsed.jobs as RepriceJob[],
+      plan: parsed.plan as PlanKey,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function persistDemoState(): void {
+  if (!IS_STATIC_DEMO || typeof window === 'undefined') return;
+  try {
+    const payload: PersistedDemoState = {
+      version: 1,
+      catalog: demoCatalog,
+      rules: demoRules,
+      jobs: demoJobs,
+      plan: demoPlan,
+    };
+    window.localStorage.setItem(DEMO_STATE_STORAGE_KEY, JSON.stringify(payload));
+  } catch {
+    // Ignore storage quota / private-browsing failures
+  }
+}
+
+const initialPersistedDemo = loadPersistedDemoState();
+
 // Local interactive state when running in static /demo/ mode
-let demoCatalog: CatalogVariant[] = createDemoCatalog();
-let demoRules: CostRule[] = createDemoRules();
-let demoJobs: RepriceJob[] = createInitialDemoJobs();
-let demoPlan: PlanKey = 'automation';
+let demoCatalog: CatalogVariant[] = initialPersistedDemo?.catalog ?? createDemoCatalog();
+let demoRules: CostRule[] = initialPersistedDemo?.rules ?? createDemoRules();
+let demoJobs: RepriceJob[] = initialPersistedDemo?.jobs ?? createInitialDemoJobs();
+let demoPlan: PlanKey = initialPersistedDemo?.plan ?? 'automation';
 let demoFxCache: FxRates | null = null;
 
 async function fetchLiveFxForDemo(): Promise<FxRates> {
@@ -177,6 +233,7 @@ export async function saveRule(
     }
     demoRules = [next, ...demoRules];
   }
+  persistDemoState();
   return demoRules.slice();
 }
 
@@ -188,6 +245,7 @@ export async function deleteRule(ruleId: string): Promise<CostRule[]> {
     return res.rules;
   }
   demoRules = demoRules.filter((r) => r.id !== ruleId);
+  persistDemoState();
   return demoRules.slice();
 }
 
@@ -361,6 +419,11 @@ export async function applyReprice(params: {
     const priorPrice = v ? v.price : p.priorPrice;
     const priorCompareAtPrice = v ? v.compareAtPrice : p.priorCompareAtPrice;
     const priorUnitCost = v ? v.unitCost : p.priorUnitCost;
+    const priorUnitCostCurrency = v ? (v.unitCostCurrency ?? null) : null;
+    const nextUnitCostCurrency =
+      params.updateUnitCost && p.unitCostCurrency
+        ? p.unitCostCurrency.trim().toUpperCase()
+        : priorUnitCostCurrency;
     const normalizedCompareAt =
       p.nextCompareAtPrice !== null && p.nextCompareAtPrice <= p.nextPrice + tol
         ? null
@@ -376,6 +439,9 @@ export async function applyReprice(params: {
       }
       if (params.updateUnitCost) {
         v.unitCost = p.nextUnitCost;
+        if (p.unitCostCurrency) {
+          v.unitCostCurrency = p.unitCostCurrency.trim().toUpperCase();
+        }
       }
     }
 
@@ -391,6 +457,10 @@ export async function applyReprice(params: {
       nextCompareAtPrice: normalizedCompareAt,
       priorUnitCost,
       nextUnitCost: params.updateUnitCost ? p.nextUnitCost : priorUnitCost,
+      priorUnitCostCurrency,
+      ...(params.updateUnitCost && nextUnitCostCurrency !== null
+        ? { nextUnitCostCurrency }
+        : {}),
     };
   });
 
@@ -408,6 +478,7 @@ export async function applyReprice(params: {
     snapshots,
   };
   demoJobs = [job, ...demoJobs];
+  persistDemoState();
   return job;
 }
 
@@ -439,10 +510,14 @@ export async function revertJob(jobId: string): Promise<RepriceJob> {
       v.price = snap.priorPrice;
       v.compareAtPrice = snap.priorCompareAtPrice;
       v.unitCost = snap.priorUnitCost;
+      if (snap.priorUnitCostCurrency !== undefined) {
+        v.unitCostCurrency = snap.priorUnitCostCurrency;
+      }
     }
   }
   job.status = 'reverted';
   job.revertedAt = new Date().toISOString();
+  persistDemoState();
   return { ...job };
 }
 
@@ -475,6 +550,7 @@ export async function subscribePlan(
     });
   }
   demoPlan = tier;
+  persistDemoState();
   return {
     confirmationUrl: null,
     plan: tier,
@@ -506,4 +582,11 @@ export function resetDemoState(): void {
   demoRules = createDemoRules();
   demoJobs = createInitialDemoJobs();
   demoPlan = 'automation';
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.removeItem(DEMO_STATE_STORAGE_KEY);
+    } catch {
+      // Ignore storage failures
+    }
+  }
 }

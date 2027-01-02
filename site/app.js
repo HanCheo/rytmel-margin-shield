@@ -73,7 +73,7 @@
       preset_baseline: 'Baseline (0%)',
       preset_china: 'China Tariff +25%',
       preset_fx: 'EUR/FX Spike +8% (+3% Buf)',
-      preset_supplier: 'Supplier +12% & Freight +$4',
+      preset_supplier: 'Supplier +12% & Freight +{freight}',
       ctrl_cost: 'Supplier Cost Shift (%)',
       ctrl_duty: 'Customs Duty / Tariff (%)',
       ctrl_fx: 'FX Shift (%)',
@@ -231,7 +231,7 @@
       preset_baseline: '기준선 (0%)',
       preset_china: '대중 관세 +25%',
       preset_fx: 'EUR/환율 급등 +8% (+3% 버퍼)',
-      preset_supplier: '공급가 +12% & 운임 +$4',
+      preset_supplier: '공급가 +12% & 운임 +{freight}',
       ctrl_cost: '공급가 변동 (%)',
       ctrl_duty: '관세율 추가 (%)',
       ctrl_fx: '환율 변동 (%)',
@@ -599,16 +599,41 @@
     };
   }
 
+  function scaledPresetFreight(p) {
+    if (!p) return 0;
+    if (p.freightMode !== 'fixed') return p.freightVal;
+    const scale = CURRENCY_SCALE[activeCurrency] || 1;
+    return roundCurrency(p.freightVal * scale, currencyDecimals(activeCurrency));
+  }
+
+  function formatPresetFreight(val) {
+    const dec = currencyDecimals(activeCurrency);
+    if (dec > 0 && Math.abs(val - Math.round(val)) < 0.001) {
+      return formatWholeMoney(val);
+    }
+    return formatMoney(val);
+  }
+
+  function updatePresetLabels() {
+    const supplierBtn = document.querySelector('.preset-chip[data-preset="supplier_freight"]');
+    if (supplierBtn) {
+      const freightText = formatPresetFreight(scaledPresetFreight(PRESETS.supplier_freight));
+      supplierBtn.textContent = t('preset_supplier', { freight: freightText });
+    }
+  }
+
   function syncPresetHighlight(c) {
+    const freightTol = currencyDecimals(activeCurrency) === 0 ? 0.5 : 0.01;
     document.querySelectorAll('.preset-chip[data-preset]').forEach((btn) => {
       const p = PRESETS[btn.dataset.preset];
+      const expectedFreight = scaledPresetFreight(p);
       const matches = Boolean(
         p &&
         Math.abs(c.costPct - p.costPct) < 0.001 &&
         Math.abs(c.dutyPct - p.dutyPct) < 0.001 &&
         Math.abs(c.fxPct - p.fxPct) < 0.001 &&
         Math.abs(c.fxBufPct - p.fxBufPct) < 0.001 &&
-        Math.abs(c.freightVal - p.freightVal) < 0.001 &&
+        Math.abs(c.freightVal - expectedFreight) < freightTol &&
         c.freightMode === p.freightMode
       );
       btn.classList.toggle('is-active', matches);
@@ -1035,6 +1060,7 @@
     populateVendorSelect();
     updateDatasetMetaUi();
     updatePricingUi();
+    updatePresetLabels();
     computeAudit();
   }
 
@@ -1294,6 +1320,7 @@
           freightEl.value = roundCurrency(3.5 * scale, dec).toFixed(dec === 0 ? 0 : 2);
         }
       }
+      updatePresetLabels();
       computeAudit();
     });
   }
@@ -1318,11 +1345,16 @@
     btn.addEventListener('click', () => {
       const p = PRESETS[btn.dataset.preset];
       if (!p) return;
+      const dec = currencyDecimals(activeCurrency);
+      const scaledFreight = scaledPresetFreight(p);
       $('ctrl-cost-pct').value = String(p.costPct);
       $('ctrl-duty-pct').value = String(p.dutyPct);
       $('ctrl-fx-pct').value = String(p.fxPct);
       $('ctrl-fx-buf').value = String(p.fxBufPct);
-      $('ctrl-freight-val').value = String(p.freightVal);
+      $('ctrl-freight-val').value =
+        p.freightMode === 'fixed'
+          ? scaledFreight.toFixed(dec === 0 ? 0 : 2)
+          : String(p.freightVal);
       $('ctrl-freight-mode').value = p.freightMode;
       computeAudit();
     });
@@ -1376,6 +1408,7 @@
     $('ctrl-search').value = '';
     populateVendorSelect();
     updateDatasetMetaUi();
+    updatePresetLabels();
     computeAudit();
   });
 

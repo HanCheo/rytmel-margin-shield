@@ -360,8 +360,8 @@ export function RulesPanel({
               <input
                 id="rule-fx"
                 type="number"
-                step="0.01"
-                min="0.1"
+                step="any"
+                min="0.000001"
                 placeholder={t(lang, 'ph_live_fx')}
                 value={fxRateOverride}
                 onChange={(e) => setFxRateOverride(e.target.value)}

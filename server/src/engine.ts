@@ -9,6 +9,7 @@ import {
   DEFAULT_PAYMENT_FEE_PCT,
   DEFAULT_TARGET_FLOOR_PCT,
   evaluateVariantMargin,
+  hasFxRate,
   matchCostRule,
   parseSupplierCsv,
   resolveFxMultiplier,
@@ -18,6 +19,7 @@ import {
   type ShockOverride,
 } from './landedCost.js';
 import {
+  fetchShopMeta,
   fetchShopifyCatalog,
   fetchShopifyVariantsByIds,
   getValidAccessToken,
@@ -373,7 +375,40 @@ export async function applyRepriceJob(params: {
   }
 
   const session = shop === DEMO_SHOP ? null : await store.getShop(shop);
-  const shopCurrency = (session?.currencyCode || 'USD').toUpperCase();
+  let liveAccessToken: string | null = null;
+  let shopCurrency = 'USD';
+  if (session) {
+    liveAccessToken = await getValidAccessToken(store, shop, sessionToken);
+    const storedCurrency = session.currencyCode?.trim().toUpperCase() || '';
+    if (storedCurrency) {
+      shopCurrency = storedCurrency;
+    } else {
+      let fetchedCurrency = '';
+      try {
+        const meta = await fetchShopMeta(shop, liveAccessToken);
+        fetchedCurrency = meta.currencyCode?.trim().toUpperCase() || '';
+      } catch (metaErr) {
+        throw new PlanLimitError(
+          `Unable to verify store currency from Shopify before applying reprice (${
+            metaErr instanceof Error ? metaErr.message : String(metaErr)
+          }).`,
+          'SHOP_CURRENCY_UNAVAILABLE',
+          503,
+        );
+      }
+      if (!fetchedCurrency) {
+        throw new PlanLimitError(
+          'Shopify store currency is unavailable; refusing to apply reprice with an assumed currency.',
+          'SHOP_CURRENCY_UNAVAILABLE',
+          503,
+        );
+      }
+      shopCurrency = fetchedCurrency;
+      await store
+        .upsertShop({ ...session, currencyCode: shopCurrency, updatedAt: new Date().toISOString() })
+        .catch(() => {});
+    }
+  }
   const decimals = currencyDecimals(shopCurrency);
   const tol = decimals === 0 ? 0.5 : 0.005;
 
@@ -454,7 +489,11 @@ export async function applyRepriceJob(params: {
   ).toISOString();
   const jobId = `job_${crypto.randomUUID().slice(0, 12)}`;
 
-  const toSnapshot = (p: RepriceProposalItem, costMutated: boolean): RepriceSnapshot => ({
+  const toSnapshot = (
+    p: RepriceProposalItem,
+    costMutated: boolean,
+    priorUnitCostCurrency?: string | null,
+  ): RepriceSnapshot => ({
     productId: p.productId,
     variantId: p.variantId,
     inventoryItemId: p.inventoryItemId,
@@ -466,14 +505,20 @@ export async function applyRepriceJob(params: {
     nextCompareAtPrice: p.nextCompareAtPrice,
     priorUnitCost: p.priorUnitCost,
     nextUnitCost: costMutated ? p.nextUnitCost : p.priorUnitCost,
+    ...(priorUnitCostCurrency !== undefined ? { priorUnitCostCurrency } : {}),
+    ...(costMutated && p.unitCostCurrency
+      ? { nextUnitCostCurrency: p.unitCostCurrency.trim().toUpperCase() }
+      : {}),
   });
   if (!session) {
     // Demo mode: hydrate authoritative priors from demo catalog & mutate atomically
     const catalog = store.getDemoCatalog();
     const demoById = new Map(catalog.map((v) => [v.variantId, v]));
+    const priorCurrencyById = new Map<string, string | null>();
     const hydrated = validatedProposals.map((p) => {
       const v = demoById.get(p.variantId);
       if (!v) return p;
+      priorCurrencyById.set(p.variantId, v.unitCostCurrency ?? null);
       return {
         ...p,
         productId: v.productId,
@@ -490,6 +535,10 @@ export async function applyRepriceJob(params: {
     const updated = catalog.map((v) => {
       const p = byId.get(v.variantId);
       if (!p) return v;
+      const nextCostCurrency =
+        updateUnitCost && p.unitCostCurrency
+          ? p.unitCostCurrency.trim().toUpperCase()
+          : v.unitCostCurrency;
       return {
         ...v,
         price: p.nextPrice,
@@ -501,6 +550,7 @@ export async function applyRepriceJob(params: {
               ? Math.min(v.lowestPrice30d, p.nextPrice)
               : v.lowestPrice30d,
         unitCost: updateUnitCost ? p.nextUnitCost : v.unitCost,
+        ...(nextCostCurrency !== undefined ? { unitCostCurrency: nextCostCurrency } : {}),
       };
     });
     store.setDemoCatalog(updated);
@@ -514,14 +564,16 @@ export async function applyRepriceJob(params: {
       createdAt: now.toISOString(),
       revertedAt: null,
       expiresAt,
-      snapshots: hydrated.map((p) => toSnapshot(p, updateUnitCost)),
+      snapshots: hydrated.map((p) =>
+        toSnapshot(p, updateUnitCost, priorCurrencyById.get(p.variantId) ?? null),
+      ),
     };
     await store.saveJob(job, plan);
     return job;
   }
 
   // Live Shopify mode: hydrate authoritative priors from Shopify, then persist snapshot-first
-  const accessToken = await getValidAccessToken(store, shop, sessionToken);
+  const accessToken = liveAccessToken ?? (await getValidAccessToken(store, shop, sessionToken));
   const liveVariants = await fetchShopifyVariantsByIds(
     shop,
     accessToken,
@@ -698,6 +750,9 @@ export async function revertRepriceJob(params: {
         price: s.priorPrice,
         compareAtPrice: s.priorCompareAtPrice,
         unitCost: s.priorUnitCost,
+        ...(s.priorUnitCostCurrency !== undefined
+          ? { unitCostCurrency: s.priorUnitCostCurrency }
+          : {}),
       };
     });
     store.setDemoCatalog(restored);
@@ -825,9 +880,22 @@ export async function runSchedulerTick(store: Store): Promise<{
   repricedShops: number;
   errors: Array<{ shop: string; message: string }>;
 }> {
+  const errors: Array<{ shop: string; message: string }> = [];
+  const pendingDeletions = await store.listPendingDeletions();
+  for (const pendingShop of pendingDeletions) {
+    try {
+      await store.deleteShopData(pendingShop);
+    } catch (delErr) {
+      errors.push({
+        shop: pendingShop,
+        message: `Pending shop deletion retry failed: ${
+          delErr instanceof Error ? delErr.message : String(delErr)
+        }`,
+      });
+    }
+  }
   const shops = await store.listShops();
   let repricedShops = 0;
-  const errors: Array<{ shop: string; message: string }> = [];
   let cursor = 0;
 
   async function processShop(session: (typeof shops)[number]): Promise<void> {
@@ -872,14 +940,30 @@ export async function runSchedulerTick(store: Store): Promise<{
           if (!ev.appliedRuleId) continue;
           const matchedRule = allEnabledRules.find((r) => r.id === ev.appliedRuleId);
           if (!matchedRule?.autoApply) continue;
+          const unitCostCurrency = variant.unitCostCurrency
+            ? variant.unitCostCurrency.trim().toUpperCase()
+            : null;
+          const costAlreadyInShopCurrency = Boolean(
+            unitCostCurrency && unitCostCurrency === shopCurrency.toUpperCase(),
+          );
+          const effectiveCostCurrency = costAlreadyInShopCurrency
+            ? shopCurrency.toUpperCase()
+            : (unitCostCurrency || matchedRule.supplierCurrency.toUpperCase());
+          const effectiveOverride =
+            unitCostCurrency && unitCostCurrency !== matchedRule.supplierCurrency.toUpperCase()
+              ? null
+              : matchedRule.fxRateOverride;
+          const hasValidOverride =
+            effectiveOverride !== null && Number.isFinite(effectiveOverride) && effectiveOverride > 0;
           if (
-            fx.unreliable &&
-            !matchedRule.fxRateOverride &&
-            matchedRule.supplierCurrency.toUpperCase() !== shopCurrency.toUpperCase()
+            ev.fxUnavailable ||
+            (!costAlreadyInShopCurrency &&
+              ((fx.unreliable && !hasValidOverride) ||
+                !hasFxRate(effectiveCostCurrency, fx, effectiveOverride)))
           ) {
             errors.push({
               shop: session.shop,
-              message: `Skipped ${variant.sku || variant.variantId}: live FX unavailable for base ${shopCurrency}.`,
+              message: `Skipped ${variant.sku || variant.variantId}: FX rate unavailable for ${effectiveCostCurrency} -> ${shopCurrency}.`,
             });
             continue;
           }

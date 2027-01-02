@@ -216,22 +216,24 @@ export function computeOmnibusCompliance(
     };
   }
 
+  const roundedCompareAt = roundCurrency(compareAtPrice, decimals);
+  const roundedLowest = roundCurrency(lowestPrice30d, decimals);
+  const roundedCurrent = roundCurrency(currentPrice, decimals);
   const tol = decimals === 0 ? 0.5 : 0.005;
   const sellingPrice =
     effectiveNextPrice !== undefined && effectiveNextPrice !== null && Number.isFinite(effectiveNextPrice)
-      ? effectiveNextPrice
-      : currentPrice;
-  const showsDiscount = compareAtPrice > currentPrice + tol;
-  const exceeds30d = compareAtPrice > lowestPrice30d + tol;
+      ? roundCurrency(effectiveNextPrice, decimals)
+      : roundedCurrent;
+  const showsDiscount = roundedCompareAt > roundedCurrent + tol;
+  const exceeds30d = roundedCompareAt > roundedLowest + tol;
   const omnibusViolation = showsDiscount && exceeds30d;
   const omnibusExcessDelta = omnibusViolation
-    ? roundCurrency(compareAtPrice - lowestPrice30d, decimals)
+    ? roundCurrency(roundedCompareAt - roundedLowest, decimals)
     : 0;
 
-  let omnibusSafeCompareAt: number | null = roundCurrency(compareAtPrice, decimals);
+  let omnibusSafeCompareAt: number | null = roundedCompareAt;
   if (omnibusViolation) {
-    omnibusSafeCompareAt =
-      lowestPrice30d > sellingPrice + tol ? roundCurrency(lowestPrice30d, decimals) : null;
+    omnibusSafeCompareAt = roundedLowest > sellingPrice + tol ? roundedLowest : null;
   }
 
   return {
@@ -239,6 +241,22 @@ export function computeOmnibusCompliance(
     omnibusExcessDelta,
     omnibusSafeCompareAt,
   };
+}
+
+export function hasFxRate(
+  currency: string,
+  fxRates: FxRates,
+  override: number | null,
+): boolean {
+  if (override !== null && Number.isFinite(override) && override > 0) {
+    return true;
+  }
+  const code = currency.trim().toUpperCase();
+  if (!code || code === (fxRates.base || 'USD').toUpperCase()) {
+    return true;
+  }
+  const perBase = fxRates.rates[code];
+  return typeof perBase === 'number' && Number.isFinite(perBase) && perBase > 0;
 }
 
 export function resolveFxMultiplier(
@@ -331,14 +349,22 @@ export function evaluateVariantMargin(
     Math.max(0, variant.unitCost * (1 + (shock.costChangePct ?? 0) / 100)),
     costDecimals,
   );
+  const effectiveOverride =
+    unitCostCurrency && unitCostCurrency !== supplierCurrency.toUpperCase()
+      ? null
+      : (rule?.fxRateOverride ?? null);
+  const hasValidOverride =
+    effectiveOverride !== null && Number.isFinite(effectiveOverride) && effectiveOverride > 0;
+  const fxUnavailable =
+    !costAlreadyInShopCurrency &&
+    ((Boolean(fxRates.unreliable) && !hasValidOverride) ||
+      !hasFxRate(effectiveCostCurrency, fxRates, effectiveOverride));
   const fxMultiplier = costAlreadyInShopCurrency
     ? Math.max(0.0001, 1 + (shock.fxShockPct ?? 0) / 100)
     : resolveFxMultiplier(
         effectiveCostCurrency,
         fxRates,
-        unitCostCurrency && unitCostCurrency !== supplierCurrency.toUpperCase()
-          ? null
-          : (rule?.fxRateOverride ?? null),
+        effectiveOverride,
         shock.fxShockPct ?? 0,
       );
   const landedCost = computeLandedCost(
@@ -369,7 +395,9 @@ export function evaluateVariantMargin(
   );
   const mathImpossible = safePrice === null;
   const recommendedPrice =
-    safePrice !== null && status !== 'healthy' && safePrice > variant.price ? safePrice : null;
+    !fxUnavailable && safePrice !== null && status !== 'healthy' && safePrice > variant.price
+      ? safePrice
+      : null;
   const priceDelta =
     recommendedPrice !== null ? roundCurrency(recommendedPrice - variant.price, decimals) : null;
 
@@ -394,13 +422,15 @@ export function evaluateVariantMargin(
       ? recommendedPrice * (1 - paymentFeePct / 100) - paymentFeeFixed - landedCost
       : currentUnitProfit;
 
-  const monthlyBleed = mathImpossible
-    ? currentUnitProfit < 0
-      ? roundCurrency(-currentUnitProfit * monthlyUnits, decimals)
-      : 0
-    : status === 'healthy'
-      ? 0
-      : roundCurrency(Math.max(0, (targetUnitProfit - currentUnitProfit) * monthlyUnits), decimals);
+  const monthlyBleed = fxUnavailable
+    ? 0
+    : mathImpossible
+      ? currentUnitProfit < 0
+        ? roundCurrency(-currentUnitProfit * monthlyUnits, decimals)
+        : 0
+      : status === 'healthy'
+        ? 0
+        : roundCurrency(Math.max(0, (targetUnitProfit - currentUnitProfit) * monthlyUnits), decimals);
   const projectedMonthlyProfitGain =
     recommendedPrice !== null
       ? roundCurrency(Math.max(0, (targetUnitProfit - currentUnitProfit) * monthlyUnits), decimals)
@@ -426,6 +456,7 @@ export function evaluateVariantMargin(
     priceDelta,
     status,
     mathImpossible,
+    fxUnavailable,
     lowestPrice30d,
     omnibusViolation: omnibus.omnibusViolation,
     omnibusExcessDelta: omnibus.omnibusExcessDelta,
@@ -480,10 +511,8 @@ export function parseCsvMatrix(text: string): string[][] {
 function parseNumeric(raw: string | undefined): number | null {
   if (!raw) return null;
   const cleaned = raw
-    .replace(
-      /(?:CA\$|A\$|US\$|HK\$|NZ\$|S\$|USD|EUR|GBP|JPY|KRW|CAD|AUD|CNY|CHF|MXN|SEK|NOK|DKK|SGD|HKD|NZD|TWD|PLN|BRL|INR|ZAR|THB|PHP|MYR|IDR|CZK|HUF|ILS|TRY)/gi,
-      '',
-    )
+    .trim()
+    .replace(/(?:^|\s)(?:[A-Z]{1,2}\$|[A-Z]{3})(?=\s|\d)|(?<=\d)\s*[A-Z]{3}\b/gi, '')
     .replace(/[$,%\s€£¥₩]/g, '')
     .replace(/,/g, '');
   if (!cleaned) return null;

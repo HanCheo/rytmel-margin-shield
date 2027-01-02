@@ -61,11 +61,17 @@ function loadPersistedDemoState(): PersistedDemoState | null {
     ) {
       return null;
     }
-    const hydratedCatalog = (parsed.catalog as CatalogVariant[]).map((item) =>
-      item.imageUrl
-        ? item
-        : { ...item, imageUrl: buildDemoThumbnail(item.sku || 'SKU', item.productType || '') },
+    const defaultCollectionsBySku = new Map(
+      createDemoCatalog().map((v) => [v.sku, v.collections]),
     );
+    const hydratedCatalog = (parsed.catalog as CatalogVariant[]).map((item) => ({
+      ...item,
+      collections:
+        Array.isArray(item.collections) && item.collections.length > 0
+          ? item.collections
+          : (defaultCollectionsBySku.get(item.sku) ?? []),
+      imageUrl: item.imageUrl || buildDemoThumbnail(item.sku || 'SKU', item.productType || ''),
+    }));
     return {
       version: 1,
       catalog: hydratedCatalog,

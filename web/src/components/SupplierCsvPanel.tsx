@@ -184,7 +184,7 @@ export function SupplierCsvPanel({
       </s-section>
 
       {diff && (
-        <s-section padding="none">
+        <s-section padding="none" accessibilityLabel={t(lang, 'aria_supplier_diff')}>
           <div className="fx-bar">
             <div className="filter-pills-row">
               <s-badge tone="success">

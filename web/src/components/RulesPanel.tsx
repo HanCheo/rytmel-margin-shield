@@ -4,8 +4,8 @@ import { defaultPaymentFeeFixed } from '../lib/landedCost';
 import type { CostRule, CostRuleScope, FxRates, PlanLimits, RoundingMode } from '../types';
 import {
   PolarisCheckbox,
+  PolarisCombobox,
   PolarisNumberField,
-  PolarisSelect,
   PolarisTextField,
 } from './PolarisPrimitives';
 
@@ -151,7 +151,7 @@ export function RulesPanel({
 
   return (
     <div className="page-stack">
-      <s-section padding="none">
+      <s-section padding="none" accessibilityLabel={t(lang, 'aria_rules_table')}>
         <div className="fx-bar" aria-label={t(lang, 'aria_fx_rates')}>
           <div className="fx-rates-list">
             <span>
@@ -336,11 +336,13 @@ export function RulesPanel({
                 value={name}
                 onChange={setName}
               />
-              <PolarisSelect
+              <PolarisCombobox
                 id="rule-scope-type"
                 label={t(lang, 'lbl_scope_type')}
                 value={scopeType}
                 options={scopeOptions}
+                placeholder={t(lang, 'ph_search_options')}
+                emptyText={t(lang, 'combobox_no_matches')}
                 onChange={(v) => setScopeType(v as CostRuleScope)}
               />
               <PolarisTextField
@@ -351,11 +353,13 @@ export function RulesPanel({
                 value={scopeType === 'all' ? '*' : scopeValue}
                 onChange={setScopeValue}
               />
-              <PolarisSelect
+              <PolarisCombobox
                 id="rule-currency"
                 label={t(lang, 'lbl_supplier_currency')}
                 value={supplierCurrency}
                 options={SUPPLIER_CURRENCY_OPTIONS}
+                placeholder={t(lang, 'ph_search_options')}
+                emptyText={t(lang, 'combobox_no_matches')}
                 onChange={setSupplierCurrency}
               />
               <PolarisNumberField
@@ -427,11 +431,13 @@ export function RulesPanel({
                 value={targetMarginFloorPct}
                 onChange={setTargetMarginFloorPct}
               />
-              <PolarisSelect
+              <PolarisCombobox
                 id="rule-rounding"
                 label={t(lang, 'lbl_rounding')}
                 value={rounding}
                 options={roundingOptions}
+                placeholder={t(lang, 'ph_search_options')}
+                emptyText={t(lang, 'combobox_no_matches')}
                 onChange={(v) => setRounding(v as RoundingMode)}
               />
             </div>

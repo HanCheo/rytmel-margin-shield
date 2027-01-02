@@ -9,9 +9,9 @@ import {
 } from '../lib/landedCost';
 import type { CostRule, FxRates, MarginEvaluation, PlanLimits, RoundingMode } from '../types';
 import {
+  PolarisCombobox,
   PolarisNumberField,
   PolarisSearchField,
-  PolarisSelect,
   ProductThumbnail,
 } from './PolarisPrimitives';
 
@@ -429,7 +429,7 @@ export function MarketsPanel({
           {mode === 'demo' && (
             <s-button
               slot="secondary-actions"
-              variant="primary"
+              variant="secondary"
               icon="globe"
               disabled={busy || undefined}
               onClick={() => void onSwitchToMultiMarket()}
@@ -519,11 +519,13 @@ export function MarketsPanel({
                 updateActiveMarket({ dutySurchargePct: Math.max(0, Number(v) || 0) })
               }
             />
-            <PolarisSelect
+            <PolarisCombobox
               id="mkt-rounding"
               label={t(lang, 'lbl_local_rounding', { currency: activeMarket.currency })}
               value={activeMarket.rounding}
               options={roundingOptions}
+              placeholder={t(lang, 'ph_search_options')}
+              emptyText={t(lang, 'combobox_no_matches')}
               onChange={(v) => updateActiveMarket({ rounding: v as RoundingMode })}
             />
           </div>
@@ -534,7 +536,7 @@ export function MarketsPanel({
         </div>
       </s-section>
 
-      <s-section padding="none">
+      <s-section padding="none" accessibilityLabel={t(lang, 'aria_markets_table')}>
         <s-table>
           <div slot="filters" className="table-filters-bar">
             <PolarisSearchField

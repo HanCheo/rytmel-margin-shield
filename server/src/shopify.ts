@@ -413,6 +413,7 @@ interface RawProductNode {
   vendor: string;
   productType: string;
   tags: string[];
+  collections?: { nodes?: Array<{ title?: string | null }> | null } | null;
   featuredMedia?: { preview?: { image?: { url?: string | null } | null } | null } | null;
   variants: {
     pageInfo: { hasNextPage: boolean; endCursor: string | null };
@@ -428,6 +429,9 @@ function mapVariantNode(product: RawProductNode, v: RawVariantNode): CatalogVari
     vendor: product.vendor || '',
     productType: product.productType || '',
     tags: product.tags || [],
+    collections: (product.collections?.nodes ?? [])
+      .map((c) => (c?.title ?? '').trim())
+      .filter(Boolean),
     variantId: v.id,
     variantTitle: v.title,
     sku: v.sku || '',
@@ -479,6 +483,7 @@ export async function fetchShopifyCatalog(
         pageInfo { hasNextPage endCursor }
         nodes {
           id title handle vendor productType tags
+          collections(first: 10) { nodes { title } }
           featuredMedia { preview { image { url(transform: { maxWidth: 96, maxHeight: 96 }) } } }
           variants(first: 100) {
             pageInfo { hasNextPage endCursor }
@@ -592,6 +597,7 @@ export async function fetchShopifyVariantsByIds(
             vendor
             productType
             tags
+            collections(first: 10) { nodes { title } }
             featuredMedia { preview { image { url(transform: { maxWidth: 96, maxHeight: 96 }) } } }
           }
         }
@@ -607,6 +613,7 @@ export async function fetchShopifyVariantsByIds(
       vendor: string;
       productType: string;
       tags: string[];
+      collections?: { nodes?: Array<{ title?: string | null }> | null } | null;
       featuredMedia?: { preview?: { image?: { url?: string | null } | null } | null } | null;
     } | null;
   };
@@ -625,6 +632,9 @@ export async function fetchShopifyVariantsByIds(
         vendor: node.product.vendor || '',
         productType: node.product.productType || '',
         tags: node.product.tags ?? [],
+        collections: (node.product.collections?.nodes ?? [])
+          .map((c) => (c?.title ?? '').trim())
+          .filter(Boolean),
         variantId: node.id,
         variantTitle: node.title || 'Default Title',
         sku: node.sku || '',

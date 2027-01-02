@@ -14,6 +14,7 @@ import type {
   SupplierDiffResponse,
 } from '../types';
 import {
+  buildDemoThumbnail,
   createDemoCatalog,
   createDemoRules,
   createInitialDemoJobs,
@@ -60,9 +61,14 @@ function loadPersistedDemoState(): PersistedDemoState | null {
     ) {
       return null;
     }
+    const hydratedCatalog = (parsed.catalog as CatalogVariant[]).map((item) =>
+      item.imageUrl
+        ? item
+        : { ...item, imageUrl: buildDemoThumbnail(item.sku || 'SKU', item.productType || '') },
+    );
     return {
       version: 1,
-      catalog: parsed.catalog as CatalogVariant[],
+      catalog: hydratedCatalog,
       rules: parsed.rules as CostRule[],
       jobs: parsed.jobs as RepriceJob[],
       plan: parsed.plan as PlanKey,
@@ -148,19 +154,7 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   return payload as T;
 }
 
-export async function fetchAudit(shock: ShockParams): Promise<AuditResponse> {
-  if (!IS_STATIC_DEMO) {
-    const qs = new URLSearchParams({
-      costChangePct: String(shock.costChangePct),
-      extraDutyPct: String(shock.extraDutyPct),
-      fxShockPct: String(shock.fxShockPct),
-      extraFreightFixed: String(shock.extraFreightFixed),
-      fxBufferPct: String(shock.fxBufferPct),
-    });
-    return requestJson<AuditResponse>(`/api/catalog/audit?${qs.toString()}`);
-  }
-
-  const fx = await fetchLiveFxForDemo();
+function buildDemoAuditResponse(fx: FxRates, shock: ShockParams): AuditResponse {
   const evaluations = demoCatalog.map((v) => evaluateVariantMargin(v, demoRules, fx, shock));
   let lossSkus = 0;
   let belowFloorSkus = 0;
@@ -203,6 +197,36 @@ export async function fetchAudit(shock: ShockParams): Promise<AuditResponse> {
     },
   };
 }
+
+export function getInitialStaticDemoBootstrap(shock: ShockParams): {
+  audit: AuditResponse;
+  jobs: RepriceJob[];
+  plans: PlanLimits[];
+} | null {
+  if (!IS_STATIC_DEMO) return null;
+  return {
+    audit: buildDemoAuditResponse(demoFxCache ?? FALLBACK_FX, shock),
+    jobs: demoJobs.slice(),
+    plans: Object.values(PLAN_LIMITS),
+  };
+}
+
+export async function fetchAudit(shock: ShockParams): Promise<AuditResponse> {
+  if (!IS_STATIC_DEMO) {
+    const qs = new URLSearchParams({
+      costChangePct: String(shock.costChangePct),
+      extraDutyPct: String(shock.extraDutyPct),
+      fxShockPct: String(shock.fxShockPct),
+      extraFreightFixed: String(shock.extraFreightFixed),
+      fxBufferPct: String(shock.fxBufferPct),
+    });
+    return requestJson<AuditResponse>(`/api/catalog/audit?${qs.toString()}`);
+  }
+
+  const fx = await fetchLiveFxForDemo();
+  return buildDemoAuditResponse(fx, shock);
+}
+
 
 export async function saveRule(
   rule: Omit<CostRule, 'id' | 'shop' | 'updatedAt'> & { id?: string },

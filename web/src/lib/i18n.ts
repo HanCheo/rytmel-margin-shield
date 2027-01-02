@@ -129,6 +129,7 @@ const DICT = {
     banner_demo:
       'Running in interactive demo mode with 24 cross-border SKUs, daily exchange rates, EU Omnibus 30-day checks, and 1-click rollback.',
     btn_dismiss: 'Dismiss',
+    btn_refresh: 'Refresh',
     kpi_loss: 'Loss-Making SKUs',
     kpi_below: 'Below Floor SKUs',
     kpi_healthy: 'Healthy SKUs',
@@ -435,6 +436,7 @@ const DICT = {
     banner_demo:
       '24개 크로스보더 SKU, 일일 환율, EU Omnibus 30일 최저가 검사, 원클릭 롤백이 포함된 인터랙티브 데모 모드입니다.',
     btn_dismiss: '닫기',
+    btn_refresh: '새로고침',
     kpi_loss: '적자 SKU',
     kpi_below: '마진 하한 미달 SKU',
     kpi_healthy: '정상 SKU',

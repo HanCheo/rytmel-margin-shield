@@ -38,6 +38,7 @@ export interface CatalogVariant {
   lowestPrice30dObservedAt?: string | null;
   unitCost: number;
   unitCostCurrency?: string | null;
+  imageUrl?: string | null;
   monthlyUnits?: number;
 }
 

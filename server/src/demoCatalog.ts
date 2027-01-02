@@ -138,7 +138,28 @@ export function buildDemoCatalog(): CatalogVariant[] {
       lowestPrice30d,
       lowestPrice30dObservedAt: observedAt,
       unitCost,
+      imageUrl: buildDemoThumbnail(sku, productType),
       monthlyUnits,
     };
   });
+}
+
+function buildDemoThumbnail(sku: string, productType: string): string {
+  const palette: Record<string, { bg: string; fg: string; accent: string }> = {
+    Electronics: { bg: '#EEF2F6', fg: '#334155', accent: '#64748B' },
+    'Leather Goods': { bg: '#F5EFEA', fg: '#5C4033', accent: '#A67C52' },
+    Homeware: { bg: '#F3F2EE', fg: '#475569', accent: '#94A3B8' },
+    Apparel: { bg: '#EDF3F0', fg: '#2F4F4F', accent: '#647D75' },
+    Gear: { bg: '#EFF1F5', fg: '#374151', accent: '#6B7280' },
+  };
+  const p = palette[productType] ?? { bg: '#F1F2F4', fg: '#4A4A4A', accent: '#8A8A8A' };
+  const code = sku.split('-')[1] || sku.slice(0, 3);
+  const svg =
+    `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96">` +
+    `<rect width="96" height="96" rx="14" fill="${p.bg}"/>` +
+    `<rect x="18" y="18" width="60" height="40" rx="8" fill="${p.accent}" opacity="0.22"/>` +
+    `<circle cx="48" cy="38" r="11" fill="${p.fg}" opacity="0.82"/>` +
+    `<text x="48" y="79" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="14" font-weight="600" fill="${p.fg}">${code}</text>` +
+    `</svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }

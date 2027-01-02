@@ -109,6 +109,7 @@ export interface MarginEvaluation {
   priceDelta: number | null;
   status: MarginStatus;
   mathImpossible: boolean;
+  fxUnavailable?: boolean;
   lowestPrice30d: number | null;
   omnibusViolation: boolean;
   omnibusExcessDelta: number;
@@ -183,6 +184,8 @@ export interface RepriceSnapshot {
   nextCompareAtPrice: number | null;
   priorUnitCost: number;
   nextUnitCost: number;
+  priorUnitCostCurrency?: string | null;
+  nextUnitCostCurrency?: string | null;
 }
 
 export interface RepriceJob {

@@ -594,6 +594,9 @@ app.post('/api/rules', async (req, res) => {
   try {
     const auth = await authenticateRequest(req, res);
     if (!auth) return;
+    if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
+      throw new PlanLimitError('Request body must be a JSON object.', 'INVALID_RULE', 400);
+    }
     const body = req.body as Partial<CostRule>;
     const existing = await store.listRules(auth.shop);
     const limits = PLAN_LIMITS[auth.plan];
@@ -630,6 +633,15 @@ app.post('/api/rules', async (req, res) => {
     const scopeType = body.scopeType ?? 'all';
     if (!allowedScopes[scopeType]) {
       throw new PlanLimitError('Invalid scopeType.', 'INVALID_RULE', 400);
+    }
+    const trimmedScopeValue =
+      scopeType === 'all' ? '' : String(body.scopeValue ?? '').trim().slice(0, 120);
+    if (scopeType !== 'all' && !trimmedScopeValue) {
+      throw new PlanLimitError(
+        `scopeValue is required when scopeType is '${scopeType}'.`,
+        'INVALID_RULE',
+        400,
+      );
     }
     const rounding = body.rounding ?? '.99';
     if (!allowedRoundings[rounding]) {
@@ -703,7 +715,7 @@ app.post('/api/rules', async (req, res) => {
       shop: auth.shop,
       name: String(body.name || 'Untitled Landed Cost Rule').slice(0, 120),
       scopeType,
-      scopeValue: scopeType === 'all' ? '' : String(body.scopeValue ?? '').slice(0, 120),
+      scopeValue: trimmedScopeValue,
       supplierCurrency,
       fxRateOverride,
       fxBufferPct,
@@ -809,10 +821,23 @@ app.post('/api/billing/subscribe', async (req, res) => {
   try {
     const auth = await authenticateRequest(req, res);
     if (!auth) return;
-    const tier = req.body?.tier as BillingTier;
-    const interval = (req.body?.interval as BillingInterval) || 'EVERY_30_DAYS';
+    if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
+      res.status(400).json({ error: 'Request body must be a JSON object.' });
+      return;
+    }
+    const tier = req.body.tier as BillingTier;
+    const rawInterval = req.body.interval;
+    const interval = (
+      rawInterval === undefined || rawInterval === null || rawInterval === ''
+        ? 'EVERY_30_DAYS'
+        : rawInterval
+    ) as BillingInterval;
     if (!['shield', 'automation', 'multimarket'].includes(tier)) {
       res.status(400).json({ error: 'Invalid billing tier.' });
+      return;
+    }
+    if (!['EVERY_30_DAYS', 'ANNUAL'].includes(interval)) {
+      res.status(400).json({ error: 'Invalid billing interval.' });
       return;
     }
     if (auth.mode === 'demo') {

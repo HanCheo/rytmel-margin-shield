@@ -190,6 +190,22 @@ export function matchCostRule(variant: CatalogVariant, rules: CostRule[]): CostR
   return enabled.find((r) => r.scopeType === 'all') ?? null;
 }
 
+export function hasFxRate(
+  currency: string,
+  fx: FxRates,
+  override: number | null,
+): boolean {
+  if (override !== null && Number.isFinite(override) && override > 0) {
+    return true;
+  }
+  const code = currency.trim().toUpperCase();
+  if (!code || code === (fx.base || 'USD').toUpperCase()) {
+    return true;
+  }
+  const ratePerBase = fx.rates[code];
+  return typeof ratePerBase === 'number' && Number.isFinite(ratePerBase) && ratePerBase > 0;
+}
+
 export function resolveFxMultiplier(
   currency: string,
   fx: FxRates,
@@ -219,7 +235,6 @@ export function evaluateVariantMargin(
   const decimals = currencyDecimals(shopCurrency);
   const rule = matchCostRule(variant, rules);
   const supplierCurrency = rule?.supplierCurrency ?? shopCurrency;
-  const supplierDecimals = currencyDecimals(supplierCurrency);
   const dutyPct = Math.max(0, (rule?.dutyPct ?? 0) + (shock?.extraDutyPct ?? 0));
   const freightFixed = Math.max(0, (rule?.freightFixed ?? 0) + (shock?.extraFreightFixed ?? 0));
   const freightPct = Math.max(0, rule?.freightPct ?? 0);
@@ -231,20 +246,34 @@ export function evaluateVariantMargin(
 
   const costMultiplier = 1 + (shock?.costChangePct ?? 0) / 100;
   const unitCostCurrency = variant.unitCostCurrency?.trim().toUpperCase() || null;
-  const costAlreadyInShopCurrency = unitCostCurrency === shopCurrency;
+  const costAlreadyInShopCurrency = Boolean(unitCostCurrency && unitCostCurrency === shopCurrency);
+  const effectiveCostCurrency = costAlreadyInShopCurrency
+    ? shopCurrency
+    : (unitCostCurrency || supplierCurrency);
+  const costDecimals = currencyDecimals(effectiveCostCurrency);
+  const effectiveOverride =
+    unitCostCurrency && unitCostCurrency !== supplierCurrency.toUpperCase()
+      ? null
+      : (rule?.fxRateOverride ?? null);
+  const hasValidOverride =
+    effectiveOverride !== null && Number.isFinite(effectiveOverride) && effectiveOverride > 0;
+  const fxUnavailable =
+    !costAlreadyInShopCurrency &&
+    ((Boolean(fx.unreliable) && !hasValidOverride) ||
+      !hasFxRate(effectiveCostCurrency, fx, effectiveOverride));
   const rawFxMultiplier = resolveFxMultiplier(
-    supplierCurrency,
+    effectiveCostCurrency,
     fx,
-    rule?.fxRateOverride ?? null,
+    effectiveOverride,
     shock?.fxShockPct ?? 0,
   );
   const fxMultiplier = costAlreadyInShopCurrency
-    ? 1 + (shock?.fxShockPct ?? 0) / 100
+    ? Math.max(0.0001, 1 + (shock?.fxShockPct ?? 0) / 100)
     : rawFxMultiplier;
 
   const baseUnitCost = roundCurrency(
     Math.max(0, variant.unitCost * costMultiplier),
-    costAlreadyInShopCurrency ? decimals : supplierDecimals,
+    costDecimals,
   );
   const fxAdjustedCost = baseUnitCost * fxMultiplier * (1 + fxBufferPct / 100);
   const landedCost = roundCurrency(
@@ -263,7 +292,7 @@ export function evaluateVariantMargin(
 
   let status: MarginStatus = 'healthy';
   if (displayMarginPct < 0) status = 'loss';
-  else if (netMarginPct < targetFloorPct) status = 'below_floor';
+  else if (displayMarginPct < targetFloorPct) status = 'below_floor';
 
   const solved = solveSafePrice(
     landedCost,
@@ -275,7 +304,9 @@ export function evaluateVariantMargin(
   );
   const mathImpossible = solved === null;
   const recommendedPrice =
-    solved !== null && status !== 'healthy' && solved > variant.price ? solved : null;
+    !fxUnavailable && solved !== null && status !== 'healthy' && solved > variant.price
+      ? solved
+      : null;
   const priceDelta =
     recommendedPrice !== null ? roundCurrency(recommendedPrice - variant.price, decimals) : null;
 
@@ -301,7 +332,7 @@ export function evaluateVariantMargin(
       : currentUnitProfit;
   const operatingLossBleed = currentUnitProfit < 0 ? -currentUnitProfit * monthlyUnits : 0;
   const monthlyBleed =
-    status === 'healthy'
+    fxUnavailable || status === 'healthy'
       ? 0
       : roundCurrency(
           Math.max(operatingLossBleed, (targetUnitProfit - currentUnitProfit) * monthlyUnits),
@@ -331,6 +362,7 @@ export function evaluateVariantMargin(
     recommendedPrice,
     priceDelta,
     mathImpossible,
+    fxUnavailable,
     status,
     lowestPrice30d,
     omnibusViolation: omnibus.omnibusViolation,
@@ -418,8 +450,7 @@ export function parseSupplierCsv(text: string): {
     const sku = (cols[skuIdx] ?? '').trim();
     const cleanedCost = (cols[costIdx] ?? '')
       .trim()
-      .replace(/^(?:CA\$|A\$|US\$|HK\$|NZ\$|S\$|R\$|[A-Z]{3}\s*)/i, '')
-      .replace(/\s*[A-Z]{3}$/i, '')
+      .replace(/(?:^|\s)(?:[A-Z]{1,2}\$|[A-Z]{3})(?=\s|\d)|(?<=\d)\s*[A-Z]{3}\b/gi, '')
       .replace(/[$,%\s€£¥₩]/g, '')
       .replace(/,/g, '');
     const cost = cleanedCost.length > 0 ? Number(cleanedCost) : Number.NaN;

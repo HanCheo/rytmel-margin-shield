@@ -168,6 +168,7 @@ export interface Store {
   upsertShop(session: ShopSession): Promise<void>;
   listShops(): Promise<ShopSession[]>;
   deleteShopData(shop: string): Promise<void>;
+  listPendingDeletions(): Promise<string[]>;
 
   listRules(shop: string): Promise<CostRule[]>;
   upsertRule(rule: CostRule): Promise<void>;
@@ -253,6 +254,7 @@ class MemoryStore implements Store {
   private jobs = new Map<string, RepriceJob[]>();
   private priceHistory = new Map<string, Map<string, PriceHistoryEntry[]>>();
   private schedulerLocks = new Map<string, number>();
+  private pendingDeletions = new Set<string>();
   private demoCatalog: CatalogVariant[] = buildDemoCatalog();
 
   async init(): Promise<void> {
@@ -264,6 +266,7 @@ class MemoryStore implements Store {
   }
 
   async upsertShop(session: ShopSession): Promise<void> {
+    this.pendingDeletions.delete(session.shop);
     this.shops.set(session.shop, session);
   }
 
@@ -271,12 +274,22 @@ class MemoryStore implements Store {
     return Array.from(this.shops.values());
   }
 
+  async listPendingDeletions(): Promise<string[]> {
+    return Array.from(this.pendingDeletions);
+  }
+
+  markPendingDeletion(shop: string): void {
+    this.pendingDeletions.add(shop);
+  }
+
   async deleteShopData(shop: string): Promise<void> {
+    this.pendingDeletions.add(shop);
     this.shops.delete(shop);
     this.rules.delete(shop);
     this.jobs.delete(shop);
     this.priceHistory.delete(shop);
     this.schedulerLocks.delete(shop);
+    this.pendingDeletions.delete(shop);
   }
 
   async listRules(shop: string): Promise<CostRule[]> {
@@ -508,12 +521,14 @@ class FirestoreStore implements Store {
   }
 
   async upsertShop(session: ShopSession): Promise<void> {
+    const docId = this.docId(session.shop);
     const encrypted: ShopSession = {
       ...session,
       accessToken: encryptSecret(session.accessToken),
       refreshToken: session.refreshToken ? encryptSecret(session.refreshToken) : null,
     };
-    await this.db.collection('shops').doc(this.docId(session.shop)).set(encrypted);
+    await this.db.collection('shops').doc(docId).set(encrypted);
+    await this.db.collection('pending_deletions').doc(docId).delete().catch(() => {});
   }
 
   async listShops(): Promise<ShopSession[]> {
@@ -529,26 +544,52 @@ class FirestoreStore implements Store {
     return sessions;
   }
 
+  async listPendingDeletions(): Promise<string[]> {
+    const snap = await this.db.collection('pending_deletions').get();
+    return snap.docs
+      .map((d) => {
+        const data: unknown = d.data();
+        return data && typeof data === 'object' && 'shop' in data && typeof data.shop === 'string'
+          ? data.shop
+          : '';
+      })
+      .filter(Boolean);
+  }
+
   async deleteShopData(shop: string): Promise<void> {
-    const refs: DocumentReference[] = [
-      this.db.collection('shops').doc(this.docId(shop)),
-      this.db.collection('scheduler_locks').doc(this.docId(shop)),
-    ];
-    const [rulesSnap, jobsSnap, historySnap] = await Promise.all([
-      this.db.collection('cost_rules').where('shop', '==', shop).get(),
+    const docId = this.docId(shop);
+    const pendingRef = this.db.collection('pending_deletions').doc(docId);
+
+    // Phase 1: atomically revoke credentials/lock and record retry marker in case Cloud Run throttles after webhook ACK
+    const phase1Batch = this.db.batch();
+    phase1Batch.set(pendingRef, { shop, requestedAt: new Date().toISOString() });
+    phase1Batch.delete(this.db.collection('shops').doc(docId));
+    phase1Batch.delete(this.db.collection('scheduler_locks').doc(docId));
+    await phase1Batch.commit();
+
+    const rulesSnap = await this.db.collection('cost_rules').where('shop', '==', shop).get();
+    if (!rulesSnap.empty) {
+      await this.commitDeleteRefs(rulesSnap.docs.map((d) => d.ref));
+    }
+
+    // Phase 2: delete remaining snapshots, chunks, and rolling price history, then clear marker
+    const [jobsSnap, historySnap] = await Promise.all([
       this.db.collection('job_snapshots').where('shop', '==', shop).get(),
       this.db.collection('price_history').where('shop', '==', shop).get(),
     ]);
-    for (const d of rulesSnap.docs) refs.push(d.ref);
-    for (const d of historySnap.docs) refs.push(d.ref);
+    const phase2Refs: DocumentReference[] = [];
+    for (const d of historySnap.docs) phase2Refs.push(d.ref);
     const chunkSnaps = await Promise.all(
       jobsSnap.docs.map((d) => d.ref.collection('chunks').get()),
     );
     for (let i = 0; i < jobsSnap.docs.length; i++) {
-      for (const c of chunkSnaps[i].docs) refs.push(c.ref);
-      refs.push(jobsSnap.docs[i].ref);
+      for (const c of chunkSnaps[i].docs) phase2Refs.push(c.ref);
+      phase2Refs.push(jobsSnap.docs[i].ref);
     }
-    await this.commitDeleteRefs(refs);
+    if (phase2Refs.length > 0) {
+      await this.commitDeleteRefs(phase2Refs);
+    }
+    await pendingRef.delete();
   }
 
   async listRules(shop: string): Promise<CostRule[]> {

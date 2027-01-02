@@ -677,10 +677,17 @@ export function App() {
     setNotice(null);
     try {
       const job = await revertJob(jobId);
-      setNotice({
-        kind: 'good',
-        text: t(lang, 'notice_rolled_back', { count: job.snapshots.length }),
-      });
+      if (job.status === 'reverted') {
+        setNotice({
+          kind: 'good',
+          text: t(lang, 'notice_rolled_back', { count: job.snapshots.length }),
+        });
+      } else {
+        setNotice({
+          kind: 'loss',
+          text: job.errorMessage || t(lang, 'notice_rollback_partial'),
+        });
+      }
       await loadAll(shock);
     } catch (err) {
       setNotice({
@@ -1272,6 +1279,10 @@ export function App() {
                                   )}
                                 </div>
                               </div>
+                            ) : ev.fxUnavailable ? (
+                              <span className="status-pill status-loss">
+                                {t(lang, 'fx_unavailable_label')}
+                              </span>
                             ) : ev.mathImpossible ? (
                               <span className="status-pill status-loss">{t(lang, 'impossible_label')}</span>
                             ) : (
@@ -1434,6 +1445,12 @@ export function App() {
                           )}
                         </div>
                       </div>
+                      {job.errorMessage && (
+                        <div className="job-alert" role="alert">
+                          <AlertTriangle size={14} aria-hidden="true" />
+                          <span>{job.errorMessage}</span>
+                        </div>
+                      )}
                       {isOpen && (
                         <div className="table-scroll">
                           <table className="data-table">

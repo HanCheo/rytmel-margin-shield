@@ -9,7 +9,7 @@ fi
 : "${GCP_ACCOUNT:?Set GCP_ACCOUNT (personal Google account email)}"
 : "${GCP_PROJECT:?Set GCP_PROJECT (personal GCP project ID)}"
 
-export CLOUDSDK_CONFIG="${CLOUDSDK_CONFIG:-$HOME/.config/gcloud-personal-inkbevel}"
+export CLOUDSDK_CONFIG="$HOME/.config/gcloud-personal-pricepulse"
 REGION="${REGION:-us-east4}"
 SERVICE_NAME="${SERVICE_NAME:-inkbevel-margin-shield}"
 
